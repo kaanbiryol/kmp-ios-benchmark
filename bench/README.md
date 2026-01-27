@@ -6,55 +6,86 @@ Automated, repeatable build-time benchmark comparing Swift-only and Kotlin Multi
 
 This benchmark harness measures and compares:
 
-- **Swift-only pipeline**: A Swift framework/module used by an iOS app
-- **KMM pipeline**: Kotlin shared module compiled to iOS framework, used by iOS app
+- **Swift-only pipeline**: Swift framework modules used by an iOS app
+- **KMM pipeline**: Kotlin shared modules compiled to iOS frameworks, used by iOS app
 
 It captures wall-clock build times, detailed metrics, and generates reproducible median-based results.
 
 ## Quick Start
 
 ```bash
-# Run all scenarios with default settings (7 trials each)
-python bench/run_bench.py
+# Run all scenarios with default settings (3 trials each)
+python3 bench/run_bench.py
 
 # Run only Swift scenarios
-python bench/run_bench.py --scenarios swift
+python3 bench/run_bench.py --scenarios swift_all
 
 # Run only KMM scenarios  
-python bench/run_bench.py --scenarios kmm
+python3 bench/run_bench.py --scenarios kmm_all
 
 # Run specific scenarios
-python bench/run_bench.py --scenarios S1,S5,S9
+python3 bench/run_bench.py --scenarios S1,S2,S10
 
-# Use 5 trials instead of 7
-python bench/run_bench.py --trials 5
+# Quick test with 1 trial
+python3 bench/run_bench.py -n 1
 
 # List all available scenarios
-python bench/run_bench.py --list
+python3 bench/run_bench.py --list
 ```
 
 ## Scenarios
 
-| ID | Name | Description |
-|----|------|-------------|
-| S1 | Swift Clean Build | Clean build of Swift-only pipeline |
-| S2 | Swift Incremental iOS-Only | Touch only iOS app file, rebuild |
-| S3 | Swift Incremental Internal | Swift module internal change |
-| S4 | Swift Incremental Public API | Swift module public API change |
-| S5 | KMM Clean Build E2E | Clean Gradle + iOS build |
-| S6 | KMM Incremental iOS-Only | iOS-only change (no Gradle) |
-| S7 | KMM Incremental Internal | Kotlin internal change |
-| S8 | KMM Incremental Public API | Kotlin public API change |
-| S9 | KMM XCFramework Packaging | Assemble full XCFramework |
+| ID | Name | Type | Description |
+|----|------|------|-------------|
+| S1 | iOS Clean Build | swift | Clean build of Swift-only pipeline |
+| S2 | KMM Clean Build | kmm | Gradle clean + iOS clean build |
+| S3 | iOS Incremental (Single Module) | swift | Swift module internal change |
+| S4 | KMM Incremental (Single Module) | kmm | Kotlin internal change → rebuild framework → app |
+| S10 | iOS Incremental (3-Module Cascade) | swift_multimodule | Change leaf module → cascade rebuild |
+| S11 | KMM Incremental (3-Module Cascade) | kmm_multimodule | Change leaf module → cascade rebuild |
 
 ### Scenario Filters
 
 You can use these filters with `--scenarios`:
 
-- `swift` - All Swift-only scenarios (S1-S4)
-- `kmm` - All KMM scenarios (S5-S9)
-- `clean` - All clean build scenarios (S1, S5)
-- `incremental` - All incremental build scenarios
+- `swift` - Single-module Swift scenarios (S1, S3)
+- `kmm` - Single-module KMM scenarios (S2, S4)
+- `swift_all` - All Swift scenarios including multi-module (S1, S3, S10)
+- `kmm_all` - All KMM scenarios including multi-module (S2, S4, S11)
+- `clean` - All clean build scenarios (S1, S2)
+- `incremental` - All incremental build scenarios (S3, S4, S10, S11)
+- `multimodule` - All multi-module scenarios (S10, S11)
+
+## Project Structure
+
+```
+kmp-ios-benchmark/
+├── bench/                          # Benchmark harness
+│   ├── run_bench.py               # Main entry point
+│   ├── config.py                  # Configuration & scenarios
+│   ├── toggles.py                 # Code toggle management
+│   ├── metrics.py                 # Metrics parsing
+│   ├── results/                   # Output directory
+│   └── xcode/                     # Xcode project scripts
+│
+└── project/                        # Test project
+    ├── BenchmarkApp.xcworkspace   # Xcode workspace
+    ├── BenchmarkApp.xcodeproj     # Xcode project
+    ├── App/                       # iOS app target
+    ├── swift/                     # Swift framework modules
+    │   ├── SharedSwift/          # Single-module Swift
+    │   ├── ModuleASwift/         # Multi-module: depends on B
+    │   ├── ModuleBSwift/         # Multi-module: depends on C
+    │   └── ModuleCSwift/         # Multi-module: leaf
+    ├── kmp/                       # Kotlin Multiplatform modules
+    │   ├── shared/               # Single-module KMM
+    │   ├── moduleA/              # Multi-module: depends on B
+    │   ├── moduleB/              # Multi-module: depends on C
+    │   └── moduleC/              # Multi-module: leaf
+    ├── gradlew                    # Gradle wrapper
+    ├── build.gradle.kts
+    └── settings.gradle.kts
+```
 
 ## Configuration
 
@@ -62,17 +93,18 @@ You can use these filters with `--scenarios`:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BENCH_WORKSPACE` | auto-detect | Path to .xcworkspace or .xcodeproj |
-| `BENCH_IOS_SCHEME` | `App` | Xcode scheme name |
+| `BENCH_WORKSPACE` | `BenchmarkApp.xcworkspace` | Path to .xcworkspace or .xcodeproj |
+| `BENCH_IOS_SCHEME` | `BenchmarkApp` | Xcode scheme name |
 | `BENCH_SWIFT_MODULE_TARGET` | `SharedSwift` | Swift module target name |
-| `BENCH_KMM_MODULE` | `:shared` | Gradle module path |
+| `BENCH_KMM_MODULE` | `:kmp:shared` | Gradle module path |
 | `BENCH_KMM_FRAMEWORK_NAME` | `SharedKit` | KMM framework base name |
 | `BENCH_CONFIGURATION` | `Debug` | Build configuration |
-| `BENCH_DESTINATION` | `platform=iOS Simulator,name=iPhone 15` | Xcode destination |
+| `BENCH_DESTINATION` | `platform=iOS Simulator,name=iPhone 16,OS=18.4` | Xcode destination |
 | `BENCH_DERIVED_DATA` | `./.derivedDataBench` | DerivedData path |
-| `BENCH_NUM_TRIALS` | `7` | Number of trials per scenario |
+| `BENCH_NUM_TRIALS` | `3` | Number of trials per scenario |
 | `BENCH_WARMUP_RUNS` | `1` | Warmup runs before measuring |
-| `BENCH_RESULTS_DIR` | `./bench-results` | Output directory |
+| `BENCH_RESULTS_DIR` | `./bench/results` | Output directory |
+| `BENCH_PROJECT_DIR` | `project` | Directory containing Xcode/Gradle projects |
 
 ### Example Configuration
 
@@ -86,126 +118,39 @@ export BENCH_KMM_FRAMEWORK_NAME="SharedKit"
 export BENCH_DESTINATION="platform=iOS Simulator,name=iPhone 16 Pro"
 
 # Run benchmarks
-python bench/run_bench.py
+python3 bench/run_bench.py
 ```
 
 ## Output
 
-Results are saved to `./bench-results/`:
+Results are saved to `./bench/results/`:
 
 ```
-bench-results/
+bench/results/
 ├── results.json          # Full results with all metrics
 ├── summary.md            # Human-readable summary table
 └── raw/
     └── 20240115_143022/  # Timestamped raw logs
         ├── S1_trial1_xcode.log
-        ├── S5_trial1_gradle.log
-        ├── S5_trial1_xcode.log
+        ├── S2_trial1_gradle.log
+        ├── S2_trial1_xcode.log
         └── ...
 ```
 
-### results.json
+### Sample Results
 
-Contains:
-- Environment info (Xcode version, macOS, CPU, Git commit)
-- Configuration used
-- Per-scenario statistics (median, min, max, stddev)
-- Per-trial detailed metrics
+From a run on Apple M4 Pro with Xcode 26.0:
 
-### summary.md
+| Scenario | iOS-only | KMM | Overhead |
+|:---------|:--------:|:---:|:---------|
+| **Clean Build** | 8.7s | 17.6s | +102% |
+| **Incremental (Single Module)** | 3.3s | 9.0s | +169% |
+| **Incremental (3-Module Cascade)** | 1.1s | 7.0s | +527% |
 
-Markdown table showing:
-- Scenario comparison with median times
-- Gradle vs Xcode breakdown
-- Swift files compiled
-- Individual trial results
-
-## Setting Up Toggle Files
-
-For incremental build testing, you need to add toggle markers to your source files.
-
-### Swift Module Toggle
-
-Create a file in your Swift module (e.g., `SharedSwift/Sources/BenchToggle.swift`):
-
-```swift
-import Foundation
-
-// BENCH_TOGGLE_START:swift_internal
-// BENCH_STATE_A
-private let benchInternalConstant = 42
-// BENCH_STATE_B
-// private let benchInternalConstant = 43
-// BENCH_TOGGLE_END:swift_internal
-
-// BENCH_TOGGLE_START:swift_public
-// BENCH_STATE_A
-public func benchPublicFunction() -> Int {
-    return benchInternalConstant
-}
-// BENCH_STATE_B
-// public func benchPublicFunction() -> String {
-//     return String(benchInternalConstant)
-// }
-// BENCH_TOGGLE_END:swift_public
-```
-
-Set the environment variable:
-```bash
-export BENCH_SWIFT_TOGGLE_FILE="SharedSwift/Sources/BenchToggle.swift"
-```
-
-### Kotlin Module Toggle
-
-Create a file in your shared module (e.g., `shared/src/commonMain/kotlin/BenchToggle.kt`):
-
-```kotlin
-package com.example.shared
-
-// BENCH_TOGGLE_START:kotlin_internal
-// BENCH_STATE_A
-private const val benchInternalConstant = 42
-// BENCH_STATE_B
-// private const val benchInternalConstant = 43
-// BENCH_TOGGLE_END:kotlin_internal
-
-// BENCH_TOGGLE_START:kotlin_public
-// BENCH_STATE_A
-fun benchPublicFunction(): Int {
-    return benchInternalConstant
-}
-// BENCH_STATE_B
-// fun benchPublicFunction(): String {
-//     return benchInternalConstant.toString()
-// }
-// BENCH_TOGGLE_END:kotlin_public
-```
-
-Set the environment variable:
-```bash
-export BENCH_KOTLIN_TOGGLE_FILE="shared/src/commonMain/kotlin/BenchToggle.kt"
-```
-
-### iOS App Toggle
-
-Create a file in your iOS app (e.g., `App/Sources/BenchToggle.swift`):
-
-```swift
-import Foundation
-
-// BENCH_TOGGLE_START:ios_app
-// BENCH_STATE_A
-private let appBenchConstant = "version_a"
-// BENCH_STATE_B
-// private let appBenchConstant = "version_b"
-// BENCH_TOGGLE_END:ios_app
-```
-
-Set the environment variable:
-```bash
-export BENCH_IOS_APP_TOGGLE_FILE="App/Sources/BenchToggle.swift"
-```
+Key insights:
+- KMM adds ~8-9s Gradle overhead for clean builds
+- Incremental KMM builds dominated by Kotlin compilation (~6-7s)
+- Xcode rebuild time is similar for both pipelines once frameworks are built
 
 ## How It Works
 
@@ -217,11 +162,40 @@ export BENCH_IOS_APP_TOGGLE_FILE="App/Sources/BenchToggle.swift"
    - Copies framework to expected location
    - Runs `xcodebuild`
 
+### Incremental Build Testing
+
+For incremental builds, the harness:
+1. Builds the project in "state A" (baseline)
+2. Applies a code toggle to switch to "state B"
+3. Measures the rebuild time
+4. Restores the code back to "state A"
+
+Toggle files contain markers like:
+```swift
+// BENCH_TOGGLE_START:swift_internal
+// BENCH_STATE_A
+private let benchConstant = 42
+// BENCH_STATE_B
+// private let benchConstant = 43
+// BENCH_TOGGLE_END:swift_internal
+```
+
+### Multi-Module Cascade
+
+The multi-module scenarios (S10, S11) test dependency cascade rebuilds:
+
+```
+ModuleA (top) → depends on → ModuleB → depends on → ModuleC (leaf)
+```
+
+Changing ModuleC triggers rebuilds up the chain.
+
 ### Noise Reduction
 
 - Warmup builds before measuring (not included in stats)
 - Multiple trials with median-based reporting
 - Controlled DerivedData location
+- Gradle daemon pre-warmed before benchmarks
 - Git-based toggle restoration
 
 ### Metrics Captured
@@ -231,7 +205,6 @@ export BENCH_IOS_APP_TOGGLE_FILE="App/Sources/BenchToggle.swift"
 - Swift compile time (when available)
 - Link time (when available)
 - Swift files compiled count
-- Warnings/errors count
 
 **Gradle:**
 - Total wall time
@@ -243,7 +216,8 @@ export BENCH_IOS_APP_TOGGLE_FILE="App/Sources/BenchToggle.swift"
 
 - macOS with Xcode installed
 - Python 3.8+
-- Gradle wrapper (for KMM scenarios)
+- Gradle 8.5+ (wrapper included)
+- JDK 17+ (for Kotlin compilation)
 - Git (for toggle restoration)
 
 ## Troubleshooting
@@ -255,23 +229,31 @@ Set the workspace path explicitly:
 export BENCH_WORKSPACE="path/to/YourApp.xcworkspace"
 ```
 
+### Gradle build fails
+
+Ensure you're in the project directory and Gradle wrapper works:
+```bash
+cd project
+./gradlew help
+```
+
+Common issues:
+- Missing JDK: Install JDK 17+ and set `JAVA_HOME`
+- Network issues: Gradle needs to download dependencies on first run
+
 ### Gradle task not found
 
 The harness auto-detects Gradle tasks. If detection fails, check:
 ```bash
-./gradlew :shared:tasks --all | grep -i framework
-```
-
-Then set override if needed:
-```bash
-export BENCH_KMM_FRAMEWORK_TASK=":shared:linkDebugFrameworkIosSimulatorArm64"
+cd project
+./gradlew :kmp:shared:tasks --all | grep -i framework
 ```
 
 ### Simulator not available
 
 Change the destination:
 ```bash
-export BENCH_DESTINATION="platform=iOS Simulator,name=iPhone 14"
+export BENCH_DESTINATION="platform=iOS Simulator,name=iPhone 15"
 # Or for generic:
 export BENCH_DESTINATION="generic/platform=iOS Simulator"
 ```
@@ -280,7 +262,7 @@ export BENCH_DESTINATION="generic/platform=iOS Simulator"
 
 Ensure:
 1. Toggle file exists at the specified path
-2. Markers are formatted exactly as shown above
+2. Markers are formatted exactly as shown
 3. File path is relative to repo root
 
 ## Advanced Usage
@@ -289,23 +271,26 @@ Ensure:
 
 ```bash
 # Only clean builds
-python bench/run_bench.py --scenarios clean
+python3 bench/run_bench.py --scenarios clean
 
 # Only incremental builds
-python bench/run_bench.py --scenarios incremental
+python3 bench/run_bench.py --scenarios incremental
+
+# Only multi-module scenarios
+python3 bench/run_bench.py --scenarios multimodule
 
 # Specific combination
-python bench/run_bench.py --scenarios S1,S3,S5,S7
+python3 bench/run_bench.py --scenarios S1,S3,S10
 ```
 
 ### Custom Trial Count
 
 ```bash
 # Quick test run
-python bench/run_bench.py --trials 3 --warmup 0
+python3 bench/run_bench.py --trials 1 --warmup 0
 
 # High-precision run
-python bench/run_bench.py --trials 15 --warmup 2
+python3 bench/run_bench.py --trials 10 --warmup 2
 ```
 
 ### CI Integration
@@ -314,16 +299,14 @@ python bench/run_bench.py --trials 15 --warmup 2
 #!/bin/bash
 set -euo pipefail
 
-# Configure
-export BENCH_WORKSPACE="App.xcworkspace"
-export BENCH_IOS_SCHEME="App"
-export BENCH_NUM_TRIALS=5
-
 # Run benchmarks
-python bench/run_bench.py --scenarios S1,S5
+python3 bench/run_bench.py --trials 5
 
 # Check results
-cat bench-results/summary.md
+cat bench/results/summary.md
+
+# Parse JSON for automated checks
+jq '.scenarios.S1.statistics.median' bench/results/results.json
 ```
 
 ## License

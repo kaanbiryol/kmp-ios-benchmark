@@ -47,6 +47,7 @@ class BenchmarkRunner:
     def __init__(self, config: BenchConfig, repo_root: Path):
         self.config = config
         self.repo_root = repo_root
+        self.project_dir = repo_root / config.project_dir  # Where Xcode/Gradle projects live
         self.toggle_manager = ToggleManager(repo_root)
         self.results_dir = Path(config.results_dir)
         self.raw_logs_dir: Optional[Path] = None
@@ -104,7 +105,7 @@ class BenchmarkRunner:
             # Run a simple task to ensure daemon is started and JIT-compiled
             result = subprocess.run(
                 [self.config.gradle_wrapper, "help", "--quiet"],
-                cwd=self.repo_root,
+                cwd=self.project_dir,
                 capture_output=True,
                 text=True,
                 timeout=120
@@ -118,7 +119,7 @@ class BenchmarkRunner:
     
     def _has_gradle(self) -> bool:
         """Check if Gradle wrapper exists."""
-        gradlew = self.repo_root / self.config.gradle_wrapper.lstrip("./")
+        gradlew = (self.project_dir / self.config.gradle_wrapper).resolve()
         return gradlew.exists()
     
     def _detect_gradle_tasks(self) -> None:
@@ -128,7 +129,7 @@ class BenchmarkRunner:
         try:
             result = subprocess.run(
                 [self.config.gradle_wrapper, f"{self.config.kmm_gradle_module}:tasks", "--all"],
-                cwd=self.repo_root,
+                cwd=self.project_dir,
                 capture_output=True,
                 text=True,
                 timeout=120
@@ -189,7 +190,7 @@ class BenchmarkRunner:
         try:
             result = subprocess.run(
                 [self.config.gradle_wrapper, "clean"],
-                cwd=self.repo_root,
+                cwd=self.project_dir,
                 capture_output=True,
                 text=True,
                 timeout=300
@@ -224,7 +225,7 @@ class BenchmarkRunner:
         try:
             result = subprocess.run(
                 cmd,
-                cwd=self.repo_root,
+                cwd=self.project_dir,
                 capture_output=True,
                 text=True,
                 timeout=1800  # 30 minutes max
@@ -264,7 +265,7 @@ class BenchmarkRunner:
         try:
             result = subprocess.run(
                 cmd,
-                cwd=self.repo_root,
+                cwd=self.project_dir,
                 capture_output=True,
                 text=True,
                 timeout=1800
@@ -297,7 +298,7 @@ class BenchmarkRunner:
         try:
             result = subprocess.run(
                 cmd,
-                cwd=self.repo_root,
+                cwd=self.project_dir,
                 capture_output=True,
                 text=True,
                 timeout=1800
@@ -317,6 +318,25 @@ class BenchmarkRunner:
             log_path.write_text(f"Error: {e}")
             return False, elapsed, metrics
     
+    def _sync_framework(self, source: Path, dest: Path) -> bool:
+        """Sync framework using rsync to preserve timestamps and avoid unnecessary copies."""
+        try:
+            # Use rsync to only copy changed files, preserving timestamps
+            # This prevents Xcode from re-embedding/re-signing unchanged frameworks
+            result = subprocess.run(
+                ["rsync", "-a", "--delete", f"{source}/", f"{dest}/"],
+                capture_output=True,
+                text=True,
+                timeout=60
+            )
+            return result.returncode == 0
+        except Exception:
+            # Fallback to copytree if rsync fails
+            if dest.exists():
+                shutil.rmtree(dest)
+            shutil.copytree(source, dest)
+            return True
+    
     def copy_framework_to_expected_location(self) -> Tuple[bool, float]:
         """Copy the built KMM framework to where iOS project expects it."""
         start = time.perf_counter()
@@ -324,20 +344,19 @@ class BenchmarkRunner:
         # Common output paths for KMM framework
         module_path = self.config.kmm_gradle_module.replace(":", "/").lstrip("/")
         possible_sources = [
-            self.repo_root / module_path / "build" / "bin" / "iosSimulatorArm64" / "debugFramework" / f"{self.config.kmm_framework_name}.framework",
-            self.repo_root / module_path / "build" / "bin" / "iosArm64" / "debugFramework" / f"{self.config.kmm_framework_name}.framework",
-            self.repo_root / module_path / "build" / "xcode-frameworks" / f"{self.config.kmm_framework_name}.framework",
+            self.repo_root / "project" / module_path / "build" / "bin" / "iosSimulatorArm64" / "debugFramework" / f"{self.config.kmm_framework_name}.framework",
+            self.repo_root / "project" / module_path / "build" / "bin" / "iosArm64" / "debugFramework" / f"{self.config.kmm_framework_name}.framework",
+            self.repo_root / "project" / module_path / "build" / "xcode-frameworks" / f"{self.config.kmm_framework_name}.framework",
         ]
         
         dest = Path(self.config.kmm_framework_output_path) / f"{self.config.kmm_framework_name}.framework"
+        dest.parent.mkdir(parents=True, exist_ok=True)
         
         for source in possible_sources:
             if source.exists():
-                if dest.exists():
-                    shutil.rmtree(dest)
-                shutil.copytree(source, dest)
+                success = self._sync_framework(source, dest)
                 elapsed = time.perf_counter() - start
-                return True, elapsed
+                return success, elapsed
         
         elapsed = time.perf_counter() - start
         return False, elapsed
@@ -350,6 +369,12 @@ class BenchmarkRunner:
             "kotlin_internal": (ToggleType.KOTLIN_INTERNAL, self.config.kotlin_toggle_file),
             "kotlin_public": (ToggleType.KOTLIN_PUBLIC, self.config.kotlin_toggle_file),
             "ios_app": (ToggleType.IOS_APP, self.config.ios_app_toggle_file),
+            # Multi-module toggles (leaf module changes - internal only, dependents don't recompile)
+            "modulec_swift_internal": (ToggleType.MODULEC_SWIFT_INTERNAL, self.config.swift_modulec_toggle_file),
+            "modulec_kotlin_internal": (ToggleType.MODULEC_KOTLIN_INTERNAL, self.config.kotlin_modulec_toggle_file),
+            # Multi-module toggles (public API changes - FORCES cascade recompile of all dependents)
+            "modulec_swift_public": (ToggleType.MODULEC_SWIFT_PUBLIC, self.config.swift_modulec_toggle_file),
+            "modulec_kotlin_public": (ToggleType.MODULEC_KOTLIN_PUBLIC, self.config.kotlin_modulec_toggle_file),
         }
         
         if toggle_name not in toggle_map:
@@ -372,6 +397,8 @@ class BenchmarkRunner:
             self.config.swift_toggle_file,
             self.config.kotlin_toggle_file,
             self.config.ios_app_toggle_file,
+            self.config.swift_modulec_toggle_file,
+            self.config.kotlin_modulec_toggle_file,
         ]
         files_to_restore = [f for f in files_to_restore if f]
         
@@ -402,7 +429,8 @@ class BenchmarkRunner:
                 self.clean_derived_data()
                 print("done")
                 
-                if scenario["type"] in ("kmm", "kmm_packaging") and not scenario.get("skip_gradle"):
+                kmm_types = ("kmm", "kmm_packaging", "kmm_multimodule_umbrella", "kmm_multimodule_separate")
+                if scenario["type"] in kmm_types and not scenario.get("skip_gradle"):
                     print("    Cleaning Gradle...", end=" ", flush=True)
                     success, clean_time, _ = self.clean_gradle()
                     print(f"done ({clean_time:.1f}s)")
@@ -435,10 +463,16 @@ class BenchmarkRunner:
             try:
                 if scenario["type"] == "swift":
                     trial = self._run_swift_build(trial, log_prefix)
+                elif scenario["type"] == "swift_multimodule":
+                    trial = self._run_swift_build(trial, log_prefix)  # Same as swift - Xcode handles deps
                 elif scenario["type"] == "kmm":
                     trial = self._run_kmm_build(trial, log_prefix, scenario)
                 elif scenario["type"] == "kmm_packaging":
                     trial = self._run_kmm_packaging(trial, log_prefix)
+                elif scenario["type"] == "kmm_multimodule_umbrella":
+                    trial = self._run_kmm_multimodule_umbrella(trial, log_prefix)
+                elif scenario["type"] == "kmm_multimodule_separate":
+                    trial = self._run_kmm_multimodule_separate(trial, log_prefix)
                 
                 status = "SUCCESS" if trial.success else "FAILED"
                 print(f"    Result: {status} in {trial.total_wall_time_seconds:.2f}s")
@@ -460,7 +494,7 @@ class BenchmarkRunner:
     
     def _build_base_state(self, scenario: Dict[str, Any]) -> None:
         """Build the base state before applying toggles."""
-        if scenario["type"] == "swift":
+        if scenario["type"] in ("swift", "swift_multimodule"):
             log_path = self.raw_logs_dir / "base_swift.log"
             self.build_xcode(log_path)
         elif scenario["type"] == "kmm":
@@ -471,6 +505,18 @@ class BenchmarkRunner:
                 else:
                     self.build_gradle_framework(gradle_log)
                     self.copy_framework_to_expected_location()
+            xcode_log = self.raw_logs_dir / "base_xcode.log"
+            self.build_xcode(xcode_log)
+        elif scenario["type"] == "kmm_multimodule_umbrella":
+            gradle_log = self.raw_logs_dir / "base_gradle_umbrella.log"
+            self._build_multimodule_umbrella(gradle_log)
+            self._copy_multimodule_umbrella_framework()
+            xcode_log = self.raw_logs_dir / "base_xcode.log"
+            self.build_xcode(xcode_log)
+        elif scenario["type"] == "kmm_multimodule_separate":
+            gradle_log = self.raw_logs_dir / "base_gradle_separate.log"
+            self._build_multimodule_separate(gradle_log)
+            self._copy_multimodule_separate_frameworks()
             xcode_log = self.raw_logs_dir / "base_xcode.log"
             self.build_xcode(xcode_log)
     
@@ -552,6 +598,196 @@ class BenchmarkRunner:
         
         return trial
     
+    # =========================================================================
+    # Multi-Module KMM Build Methods
+    # =========================================================================
+    
+    def _build_multimodule_umbrella(self, log_path: Path) -> Tuple[bool, float, GradleBuildMetrics]:
+        """Build the umbrella MultiModuleKit framework containing all modules."""
+        start = time.perf_counter()
+        
+        cmd = [
+            self.config.gradle_wrapper,
+            ":kmp:moduleA:linkMultiModuleKitDebugFrameworkIosSimulatorArm64"
+        ]
+        
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=self.project_dir,
+                capture_output=True,
+                text=True,
+                timeout=1800
+            )
+            elapsed = time.perf_counter() - start
+            
+            log_content = f"Command: {' '.join(cmd)}\n\n{result.stdout}\n\n{result.stderr}"
+            log_path.write_text(log_content)
+            
+            metrics = parse_gradle_output(result.stdout + result.stderr, elapsed)
+            
+            return result.returncode == 0, elapsed, metrics
+        
+        except Exception as e:
+            elapsed = time.perf_counter() - start
+            metrics = GradleBuildMetrics(total_wall_time_seconds=elapsed)
+            log_path.write_text(f"Error: {e}")
+            return False, elapsed, metrics
+    
+    def _build_multimodule_separate(self, log_path: Path) -> Tuple[bool, float, GradleBuildMetrics]:
+        """Build all three separate module frameworks."""
+        start = time.perf_counter()
+        
+        # Build all three modules - Gradle will handle the dependency order
+        cmd = [
+            self.config.gradle_wrapper,
+            ":kmp:moduleC:linkDebugFrameworkIosSimulatorArm64",
+            ":kmp:moduleB:linkDebugFrameworkIosSimulatorArm64",
+            ":kmp:moduleA:linkModuleAKitDebugFrameworkIosSimulatorArm64"
+        ]
+        
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=self.project_dir,
+                capture_output=True,
+                text=True,
+                timeout=1800
+            )
+            elapsed = time.perf_counter() - start
+            
+            log_content = f"Command: {' '.join(cmd)}\n\n{result.stdout}\n\n{result.stderr}"
+            log_path.write_text(log_content)
+            
+            metrics = parse_gradle_output(result.stdout + result.stderr, elapsed)
+            
+            return result.returncode == 0, elapsed, metrics
+        
+        except Exception as e:
+            elapsed = time.perf_counter() - start
+            metrics = GradleBuildMetrics(total_wall_time_seconds=elapsed)
+            log_path.write_text(f"Error: {e}")
+            return False, elapsed, metrics
+    
+    def _copy_multimodule_umbrella_framework(self) -> Tuple[bool, float]:
+        """Copy the umbrella MultiModuleKit framework to the expected location using rsync."""
+        start = time.perf_counter()
+        
+        source = self.repo_root / "project" / "kmp" / "moduleA" / "build" / "bin" / "iosSimulatorArm64" / "MultiModuleKitDebugFramework" / "MultiModuleKit.framework"
+        dest = Path(self.config.kmm_framework_output_path) / "MultiModuleKit.framework"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        
+        if source.exists():
+            success = self._sync_framework(source, dest)
+            elapsed = time.perf_counter() - start
+            return success, elapsed
+        
+        elapsed = time.perf_counter() - start
+        return False, elapsed
+    
+    def _copy_multimodule_separate_frameworks(self) -> Tuple[bool, float]:
+        """Copy all three separate frameworks to the expected location using rsync."""
+        start = time.perf_counter()
+        success = True
+        
+        dest_dir = Path(self.config.kmm_framework_output_path)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        
+        framework_sources = [
+            (self.repo_root / "project" / "kmp" / "moduleC" / "build" / "bin" / "iosSimulatorArm64" / "debugFramework" / "ModuleCKit.framework",
+             dest_dir / "ModuleCKit.framework"),
+            (self.repo_root / "project" / "kmp" / "moduleB" / "build" / "bin" / "iosSimulatorArm64" / "debugFramework" / "ModuleBKit.framework",
+             dest_dir / "ModuleBKit.framework"),
+            (self.repo_root / "project" / "kmp" / "moduleA" / "build" / "bin" / "iosSimulatorArm64" / "ModuleAKitDebugFramework" / "ModuleAKit.framework",
+             dest_dir / "ModuleAKit.framework"),
+        ]
+        
+        for source, dest in framework_sources:
+            if source.exists():
+                if not self._sync_framework(source, dest):
+                    success = False
+            else:
+                success = False
+        
+        elapsed = time.perf_counter() - start
+        return success, elapsed
+    
+    def _run_kmm_multimodule_umbrella(self, trial: TrialMetrics, log_prefix: str) -> TrialMetrics:
+        """Run KMM multi-module umbrella framework build scenario."""
+        total_start = time.perf_counter()
+        
+        # Build umbrella framework
+        gradle_log = self.raw_logs_dir / f"{log_prefix}_gradle.log"
+        print("    Building MultiModuleKit umbrella framework...", end=" ", flush=True)
+        gradle_success, gradle_time, gradle_metrics = self._build_multimodule_umbrella(gradle_log)
+        print(f"done ({gradle_time:.1f}s)")
+        
+        trial.gradle_time_seconds = gradle_time
+        trial.gradle_metrics = gradle_metrics
+        
+        if not gradle_success:
+            trial.success = False
+            trial.error_message = "Gradle build failed"
+            trial.total_wall_time_seconds = time.perf_counter() - total_start
+            return trial
+        
+        # Copy framework
+        print("    Copying umbrella framework...", end=" ", flush=True)
+        copy_success, copy_time = self._copy_multimodule_umbrella_framework()
+        print(f"done ({copy_time:.2f}s)")
+        trial.framework_copy_time_seconds = copy_time
+        
+        # Xcode build
+        xcode_log = self.raw_logs_dir / f"{log_prefix}_xcode.log"
+        print("    Building with xcodebuild...", end=" ", flush=True)
+        xcode_success, xcode_time, xcode_metrics = self.build_xcode(xcode_log)
+        print(f"done ({xcode_time:.1f}s)")
+        
+        trial.xcode_time_seconds = xcode_time
+        trial.xcode_metrics = xcode_metrics
+        trial.total_wall_time_seconds = time.perf_counter() - total_start
+        trial.success = xcode_success
+        
+        return trial
+    
+    def _run_kmm_multimodule_separate(self, trial: TrialMetrics, log_prefix: str) -> TrialMetrics:
+        """Run KMM multi-module separate frameworks build scenario."""
+        total_start = time.perf_counter()
+        
+        # Build all separate frameworks
+        gradle_log = self.raw_logs_dir / f"{log_prefix}_gradle.log"
+        print("    Building 3 separate KMM frameworks...", end=" ", flush=True)
+        gradle_success, gradle_time, gradle_metrics = self._build_multimodule_separate(gradle_log)
+        print(f"done ({gradle_time:.1f}s)")
+        
+        trial.gradle_time_seconds = gradle_time
+        trial.gradle_metrics = gradle_metrics
+        
+        if not gradle_success:
+            trial.success = False
+            trial.error_message = "Gradle build failed"
+            trial.total_wall_time_seconds = time.perf_counter() - total_start
+            return trial
+        
+        # Copy frameworks
+        print("    Copying 3 frameworks...", end=" ", flush=True)
+        copy_success, copy_time = self._copy_multimodule_separate_frameworks()
+        print(f"done ({copy_time:.2f}s)")
+        trial.framework_copy_time_seconds = copy_time
+        
+        # Xcode build
+        xcode_log = self.raw_logs_dir / f"{log_prefix}_xcode.log"
+        print("    Building with xcodebuild...", end=" ", flush=True)
+        xcode_success, xcode_time, xcode_metrics = self.build_xcode(xcode_log)
+        print(f"done ({xcode_time:.1f}s)")
+        
+        trial.xcode_time_seconds = xcode_time
+        trial.xcode_metrics = xcode_metrics
+        trial.total_wall_time_seconds = time.perf_counter() - total_start
+        trial.success = xcode_success
+        
+        return trial
+    
     def run_all_scenarios(self, scenario_filter: Optional[List[str]] = None) -> None:
         """Run all configured scenarios."""
         scenarios = get_scenarios(scenario_filter)
@@ -613,6 +849,9 @@ class BenchmarkRunner:
             filled = int((value / max_value) * width)
             return "█" * filled + "░" * (width - filled)
         
+        # Get scenario IDs that were actually run, sorted
+        run_scenario_ids = sorted(self.all_results.keys(), key=lambda x: (len(x), x))
+        
         # Collect all stats first
         all_stats = {}
         max_time = 0
@@ -648,13 +887,13 @@ class BenchmarkRunner:
             "",
         ]
         
-        # All scenarios table with visual bars
+        # All scenarios table with visual bars - dynamically include all run scenarios
         lines.extend([
             "| Scenario | Time | Visualization |",
             "|:---------|-----:|:--------------|",
         ])
         
-        for scenario_id in ['S1', 'S2', 'S3', 'S4']:
+        for scenario_id in run_scenario_ids:
             scenario_def = SCENARIOS.get(scenario_id, {})
             name = scenario_def.get('name', scenario_id)
             
@@ -674,7 +913,7 @@ class BenchmarkRunner:
             "",
         ])
         
-        # Clean builds comparison
+        # Single-module comparison (S1 vs S2, S3 vs S4)
         ios_clean = all_stats.get('S1', {}).get('median', 0)
         kmm_clean = all_stats.get('S2', {}).get('median', 0)
         
@@ -683,7 +922,7 @@ class BenchmarkRunner:
             pct = ((kmm_clean / ios_clean) - 1) * 100 if ios_clean else 0
             
             lines.extend([
-                "### Clean Builds",
+                "### Single-Module Clean Builds",
                 "",
                 "| Metric | iOS-only | KMM | Difference |",
                 "|:-------|:--------:|:---:|:-----------|",
@@ -705,7 +944,7 @@ class BenchmarkRunner:
             
             lines.append("")
         
-        # Incremental builds comparison
+        # Single-module incremental comparison
         ios_inc = all_stats.get('S3', {}).get('median', 0)
         kmm_inc = all_stats.get('S4', {}).get('median', 0)
         
@@ -714,7 +953,7 @@ class BenchmarkRunner:
             pct = ((kmm_inc / ios_inc) - 1) * 100 if ios_inc else 0
             
             lines.extend([
-                "### Incremental Builds (Module Change)",
+                "### Single-Module Incremental Builds",
                 "",
                 "| Metric | iOS-only | KMM | Difference |",
                 "|:-------|:--------:|:---:|:-----------|",
@@ -733,8 +972,45 @@ class BenchmarkRunner:
                 if xcode_times:
                     xcode_med = calculate_statistics(xcode_times)['median']
                     lines.append(f"| **Xcode** | `{ios_inc:.2f}s` | `{xcode_med:.2f}s` | |")
+            
+            lines.append("")
         
-        # Detailed stats
+        # Multi-module comparison (S10 vs S11 vs S12)
+        swift_multi = all_stats.get('S10', {}).get('median', 0)
+        kmm_umbrella = all_stats.get('S11', {}).get('median', 0)
+        kmm_separate = all_stats.get('S12', {}).get('median', 0)
+        
+        if swift_multi and (kmm_umbrella or kmm_separate):
+            lines.extend([
+                "### Multi-Module Cascade Builds (Leaf Change)",
+                "",
+                "| Scenario | Total | Gradle | Xcode | vs Swift |",
+                "|:---------|------:|-------:|------:|:---------|",
+            ])
+            
+            # Swift multi-module
+            s10_trials = self.all_results.get('S10', [])
+            if s10_trials:
+                xcode_times = [t.xcode_time_seconds for t in s10_trials if t.xcode_time_seconds]
+                xcode_med = calculate_statistics(xcode_times)['median'] if xcode_times else swift_multi
+                lines.append(f"| **Swift 3-Module** | `{swift_multi:.2f}s` | - | `{xcode_med:.2f}s` | baseline |")
+            
+            # KMM 3-module (S11 is now the 3-module cascade, previously was umbrella)
+            kmm_multi = kmm_umbrella or kmm_separate  # Use whichever is available
+            if kmm_multi:
+                # Try S11 first, then S12
+                s_trials = self.all_results.get('S11', []) or self.all_results.get('S12', [])
+                gradle_times = [t.gradle_time_seconds for t in s_trials if t.gradle_time_seconds]
+                xcode_times = [t.xcode_time_seconds for t in s_trials if t.xcode_time_seconds]
+                gradle_med = calculate_statistics(gradle_times)['median'] if gradle_times else 0
+                xcode_med = calculate_statistics(xcode_times)['median'] if xcode_times else 0
+                diff = kmm_multi - swift_multi
+                pct = ((kmm_multi / swift_multi) - 1) * 100 if swift_multi else 0
+                lines.append(f"| **KMM 3-Module** | `{kmm_multi:.2f}s` | `{gradle_med:.2f}s` | `{xcode_med:.2f}s` | +{diff:.2f}s (+{pct:.0f}%) |")
+            
+            lines.append("")
+        
+        # Detailed stats for all run scenarios
         lines.extend([
             "",
             "---",
@@ -745,7 +1021,7 @@ class BenchmarkRunner:
             "|:---------|-------:|----:|----:|--------:|",
         ])
         
-        for scenario_id in ['S1', 'S2', 'S3', 'S4']:
+        for scenario_id in run_scenario_ids:
             scenario_def = SCENARIOS.get(scenario_id, {})
             name = scenario_def.get('name', scenario_id)
             
@@ -757,7 +1033,7 @@ class BenchmarkRunner:
             else:
                 lines.append(f"| **{name}** | - | - | - | - |")
         
-        # Per-trial breakdown
+        # Per-trial breakdown for all run scenarios
         lines.extend([
             "",
             "---",
@@ -766,7 +1042,7 @@ class BenchmarkRunner:
             "",
         ])
         
-        for scenario_id in ['S1', 'S2', 'S3', 'S4']:
+        for scenario_id in run_scenario_ids:
             trials = self.all_results.get(scenario_id, [])
             scenario_def = SCENARIOS.get(scenario_id, {})
             
@@ -788,7 +1064,7 @@ class BenchmarkRunner:
                 lines.append("*No successful trials*")
                 lines.append("")
         
-        # Notes
+        # Notes section with dynamic scenario list
         lines.extend([
             "---",
             "",
@@ -802,10 +1078,16 @@ class BenchmarkRunner:
             "",
             "| ID | Type | Description |",
             "|:---|:-----|:------------|",
-            "| S1 | iOS Clean | Clean DerivedData → build from scratch |",
-            "| S2 | KMM Clean | Clean all → build Kotlin + app from scratch |",
-            "| S3 | iOS Incremental | Change Swift module → rebuild app |",
-            "| S4 | KMM Incremental | Change Kotlin → rebuild framework → rebuild app |",
+        ])
+        
+        # Dynamically list all scenarios that exist
+        for scenario_id in sorted(SCENARIOS.keys(), key=lambda x: (len(x), x)):
+            scenario_def = SCENARIOS[scenario_id]
+            stype = scenario_def.get('type', 'unknown')
+            desc = scenario_def.get('description', '')
+            lines.append(f"| {scenario_id} | {stype} | {desc} |")
+        
+        lines.extend([
             "",
             "---",
             "",

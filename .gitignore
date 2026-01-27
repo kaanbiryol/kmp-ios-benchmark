@@ -81,8 +81,13 @@ Pods/
 gradle-app.setting
 
 # Benchmark raw logs (can get large)
-bench-results/raw/
+bench/results
 
 # Generated benchmark files (created by bench/generate_code.py)
 shared/src/commonMain/kotlin/com/example/shared/generated/
 SharedSwift/Sources/Generated*.swift
+# Ignore generated Swift files like Generated0065.swift
+Generated*.swift
+
+# Ignore generated Kotlin files like Generated0065.kt
+Generated*.kt

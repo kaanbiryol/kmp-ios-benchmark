@@ -18,6 +18,11 @@ class ToggleType(Enum):
     KOTLIN_INTERNAL = "kotlin_internal"
     KOTLIN_PUBLIC = "kotlin_public"
     IOS_APP = "ios_app"
+    # Multi-module toggles (leaf module changes)
+    MODULEC_SWIFT_INTERNAL = "modulec_internal"
+    MODULEC_SWIFT_PUBLIC = "modulec_public"
+    MODULEC_KOTLIN_INTERNAL = "modulec_kotlin_internal"
+    MODULEC_KOTLIN_PUBLIC = "modulec_kotlin_public"
 
 
 # Marker patterns for toggle regions

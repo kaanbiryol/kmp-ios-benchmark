@@ -21,24 +21,26 @@ from pathlib import Path
 
 def find_xcode_workspace(repo_root: Path) -> list[Path]:
     """Find Xcode workspaces and projects."""
-    workspaces = list(repo_root.glob("*.xcworkspace"))
-    projects = list(repo_root.glob("*.xcodeproj"))
+    project_dir = repo_root / "project"
+    workspaces = list(project_dir.glob("*.xcworkspace"))
+    projects = list(project_dir.glob("*.xcodeproj"))
     return workspaces + projects
 
 
 def find_swift_modules(repo_root: Path) -> list[Path]:
     """Find potential Swift module directories."""
     candidates = []
+    swift_dir = repo_root / "project" / "swift"
     
     # Look for Package.swift files (SwiftPM packages)
-    for pkg in repo_root.glob("**/Package.swift"):
+    for pkg in swift_dir.glob("**/Package.swift"):
         if "DerivedData" not in str(pkg) and ".build" not in str(pkg):
             candidates.append(pkg.parent)
     
     # Look for directories with Sources subdirectory
-    for sources in repo_root.glob("**/Sources"):
+    for sources in swift_dir.glob("**/Sources"):
         parent = sources.parent
-        if parent != repo_root and "DerivedData" not in str(parent):
+        if parent != swift_dir and "DerivedData" not in str(parent):
             if any(sources.glob("*.swift")):
                 candidates.append(parent)
     
@@ -48,16 +50,17 @@ def find_swift_modules(repo_root: Path) -> list[Path]:
 def find_kotlin_modules(repo_root: Path) -> list[tuple[Path, str]]:
     """Find Kotlin shared modules."""
     candidates = []
+    kmp_dir = repo_root / "project" / "kmp"
     
     # Look for build.gradle.kts with kotlin multiplatform
-    for gradle in repo_root.glob("**/build.gradle.kts"):
+    for gradle in kmp_dir.glob("**/build.gradle.kts"):
         if "DerivedData" not in str(gradle) and ".gradle" not in str(gradle):
             try:
                 content = gradle.read_text()
                 if "kotlin" in content.lower() and ("multiplatform" in content.lower() or "ios" in content.lower()):
                     module_path = gradle.parent
-                    # Derive Gradle module path
-                    rel_path = module_path.relative_to(repo_root)
+                    # Derive Gradle module path (relative to project/ for Gradle)
+                    rel_path = module_path.relative_to(repo_root / "project")
                     gradle_path = ":" + str(rel_path).replace("/", ":")
                     candidates.append((module_path, gradle_path))
             except Exception:
@@ -69,6 +72,7 @@ def find_kotlin_modules(repo_root: Path) -> list[tuple[Path, str]]:
 def find_ios_app_sources(repo_root: Path) -> list[Path]:
     """Find iOS app source directories."""
     candidates = []
+    project_dir = repo_root / "project"
     
     # Common iOS app directory patterns
     patterns = [
@@ -81,7 +85,7 @@ def find_ios_app_sources(repo_root: Path) -> list[Path]:
     ]
     
     for pattern in patterns:
-        for match in repo_root.glob(pattern):
+        for match in project_dir.glob(pattern):
             if match.is_dir() and any(match.glob("*.swift")):
                 candidates.append(match)
     
@@ -320,7 +324,7 @@ def main():
    python bench/run_bench.py                 # Run all scenarios
 
 4. View results:
-   cat bench-results/summary.md
+   cat bench/results/summary.md
 """)
     
     if args.dry_run:
