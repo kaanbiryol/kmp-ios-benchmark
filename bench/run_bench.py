@@ -1,0 +1,948 @@
+#!/usr/bin/env python3
+"""
+iOS/KMM Build Benchmark Harness
+
+Automated, repeatable build-time benchmark comparing:
+A) Swift-only modular setup
+B) KMM setup (Kotlin shared module compiled to iOS framework)
+
+Usage:
+    python bench/run_bench.py                    # Run all scenarios
+    python bench/run_bench.py --scenarios S1,S5  # Run specific scenarios
+    python bench/run_bench.py --scenarios kmm    # Run KMM scenarios only
+    python bench/run_bench.py --trials 5         # Custom trial count
+"""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Optional, List, Dict, Any, Tuple
+
+# Add bench directory to path
+BENCH_DIR = Path(__file__).parent.resolve()
+sys.path.insert(0, str(BENCH_DIR))
+
+from config import BenchConfig, get_scenarios, SCENARIOS
+from toggles import ToggleManager, ToggleType
+from metrics import (
+    TrialMetrics,
+    XcodeBuildMetrics,
+    GradleBuildMetrics,
+    parse_xcodebuild_output,
+    parse_gradle_output,
+    get_environment_info,
+    calculate_statistics,
+)
+
+
+class BenchmarkRunner:
+    """Main benchmark runner class."""
+    
+    def __init__(self, config: BenchConfig, repo_root: Path):
+        self.config = config
+        self.repo_root = repo_root
+        self.toggle_manager = ToggleManager(repo_root)
+        self.results_dir = Path(config.results_dir)
+        self.raw_logs_dir: Optional[Path] = None
+        self.all_results: Dict[str, List[TrialMetrics]] = {}
+        self.environment_info: Dict[str, Any] = {}
+        
+        # Gradle task cache
+        self._gradle_tasks_cache: Optional[List[str]] = None
+        self._detected_framework_task: Optional[str] = None
+        self._detected_xcframework_task: Optional[str] = None
+    
+    def setup(self) -> bool:
+        """Initialize benchmark environment."""
+        print("=" * 60)
+        print("iOS/KMM Build Benchmark Harness")
+        print("=" * 60)
+        
+        # Create results directories
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.raw_logs_dir = self.results_dir / "raw" / timestamp
+        self.raw_logs_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Collect environment info
+        print("\nCollecting environment information...")
+        self.environment_info = get_environment_info()
+        print(f"  Xcode: {self.environment_info.get('xcode_version', 'unknown')}")
+        print(f"  macOS: {self.environment_info.get('macos_version', 'unknown')}")
+        print(f"  CPU: {self.environment_info.get('cpu_model', 'unknown')}")
+        print(f"  Git: {self.environment_info.get('git_commit', 'unknown')[:8]}...")
+        
+        # Detect workspace if needed
+        if not self.config.workspace:
+            detected = self.config.detect_workspace(self.repo_root)
+            if detected:
+                self.config.workspace = detected
+                print(f"  Detected workspace: {detected}")
+            else:
+                print("  Warning: No Xcode workspace/project detected")
+        
+        # Detect Gradle tasks and warm up daemon
+        if self._has_gradle():
+            self._detect_gradle_tasks()
+            self._warmup_gradle_daemon()
+        
+        # Create framework output directory
+        Path(self.config.kmm_framework_output_path).mkdir(parents=True, exist_ok=True)
+        
+        print(f"\nResults will be saved to: {self.results_dir}")
+        return True
+    
+    def _warmup_gradle_daemon(self) -> None:
+        """Warm up the Gradle daemon before benchmarking."""
+        print("\nWarming up Gradle daemon...")
+        try:
+            # Run a simple task to ensure daemon is started and JIT-compiled
+            result = subprocess.run(
+                [self.config.gradle_wrapper, "help", "--quiet"],
+                cwd=self.repo_root,
+                capture_output=True,
+                text=True,
+                timeout=120
+            )
+            if result.returncode == 0:
+                print("  Gradle daemon is ready")
+            else:
+                print("  Warning: Gradle daemon warmup had issues")
+        except Exception as e:
+            print(f"  Warning: Could not warm up Gradle daemon: {e}")
+    
+    def _has_gradle(self) -> bool:
+        """Check if Gradle wrapper exists."""
+        gradlew = self.repo_root / self.config.gradle_wrapper.lstrip("./")
+        return gradlew.exists()
+    
+    def _detect_gradle_tasks(self) -> None:
+        """Detect available Gradle tasks for KMM builds."""
+        print("\nDetecting Gradle tasks...")
+        
+        try:
+            result = subprocess.run(
+                [self.config.gradle_wrapper, f"{self.config.kmm_gradle_module}:tasks", "--all"],
+                cwd=self.repo_root,
+                capture_output=True,
+                text=True,
+                timeout=120
+            )
+            
+            if result.returncode == 0:
+                self._gradle_tasks_cache = result.stdout.split('\n')
+                
+                # Find framework link task
+                framework_patterns = [
+                    f"linkDebugFrameworkIosSimulatorArm64",
+                    f"linkDebugFrameworkIosArm64",
+                    f"link{self.config.kmm_framework_name}DebugFrameworkIosSimulatorArm64",
+                ]
+                for pattern in framework_patterns:
+                    if any(pattern in line for line in self._gradle_tasks_cache):
+                        self._detected_framework_task = f"{self.config.kmm_gradle_module}:{pattern}"
+                        print(f"  Framework task: {self._detected_framework_task}")
+                        break
+                
+                # Find XCFramework task
+                xcframework_patterns = [
+                    f"assemble{self.config.kmm_framework_name}XCFramework",
+                    f"assembleXCFramework",
+                    f"assemble{self.config.kmm_framework_name}ReleaseXCFramework",
+                ]
+                for pattern in xcframework_patterns:
+                    if any(pattern in line for line in self._gradle_tasks_cache):
+                        self._detected_xcframework_task = f"{self.config.kmm_gradle_module}:{pattern}"
+                        print(f"  XCFramework task: {self._detected_xcframework_task}")
+                        break
+                
+                # Fallback defaults
+                if not self._detected_framework_task:
+                    self._detected_framework_task = f"{self.config.kmm_gradle_module}:linkDebugFrameworkIosSimulatorArm64"
+                    print(f"  Framework task (default): {self._detected_framework_task}")
+                
+                if not self._detected_xcframework_task:
+                    self._detected_xcframework_task = f"{self.config.kmm_gradle_module}:assemble{self.config.kmm_framework_name}XCFramework"
+                    print(f"  XCFramework task (default): {self._detected_xcframework_task}")
+        
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as e:
+            print(f"  Warning: Could not detect Gradle tasks: {e}")
+            self._detected_framework_task = f"{self.config.kmm_gradle_module}:linkDebugFrameworkIosSimulatorArm64"
+            self._detected_xcframework_task = f"{self.config.kmm_gradle_module}:assemble{self.config.kmm_framework_name}XCFramework"
+    
+    def clean_derived_data(self) -> None:
+        """Clean the DerivedData directory."""
+        derived_data = Path(self.config.derived_data_path)
+        if derived_data.exists():
+            shutil.rmtree(derived_data)
+        derived_data.mkdir(parents=True, exist_ok=True)
+    
+    def clean_gradle(self) -> Tuple[bool, float, str]:
+        """Run Gradle clean."""
+        start = time.perf_counter()
+        
+        try:
+            result = subprocess.run(
+                [self.config.gradle_wrapper, "clean"],
+                cwd=self.repo_root,
+                capture_output=True,
+                text=True,
+                timeout=300
+            )
+            elapsed = time.perf_counter() - start
+            return result.returncode == 0, elapsed, result.stdout + result.stderr
+        except Exception as e:
+            elapsed = time.perf_counter() - start
+            return False, elapsed, str(e)
+    
+    def build_xcode(self, log_path: Path) -> Tuple[bool, float, XcodeBuildMetrics]:
+        """Run xcodebuild and capture metrics."""
+        start = time.perf_counter()
+        
+        # Determine if using workspace or project
+        workspace_arg = []
+        if self.config.workspace.endswith(".xcworkspace"):
+            workspace_arg = ["-workspace", self.config.workspace]
+        elif self.config.workspace.endswith(".xcodeproj"):
+            workspace_arg = ["-project", self.config.workspace]
+        
+        cmd = [
+            "xcodebuild",
+            *workspace_arg,
+            "-scheme", self.config.ios_scheme,
+            "-configuration", self.config.configuration,
+            "-derivedDataPath", self.config.derived_data_path,
+            "-destination", self.config.destination,
+            "build",
+        ]
+        
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=self.repo_root,
+                capture_output=True,
+                text=True,
+                timeout=1800  # 30 minutes max
+            )
+            elapsed = time.perf_counter() - start
+            
+            # Save log
+            log_content = f"Command: {' '.join(cmd)}\n\n{result.stdout}\n\n{result.stderr}"
+            log_path.write_text(log_content)
+            
+            # Parse metrics
+            metrics = parse_xcodebuild_output(result.stdout + result.stderr, elapsed)
+            
+            return result.returncode == 0, elapsed, metrics
+        
+        except subprocess.TimeoutExpired:
+            elapsed = time.perf_counter() - start
+            metrics = XcodeBuildMetrics(total_wall_time_seconds=elapsed)
+            return False, elapsed, metrics
+        except Exception as e:
+            elapsed = time.perf_counter() - start
+            metrics = XcodeBuildMetrics(total_wall_time_seconds=elapsed)
+            log_path.write_text(f"Error: {e}")
+            return False, elapsed, metrics
+    
+    def build_gradle_framework(self, log_path: Path, clean: bool = False) -> Tuple[bool, float, GradleBuildMetrics]:
+        """Build KMM framework with Gradle."""
+        start = time.perf_counter()
+        
+        task = self._detected_framework_task or f"{self.config.kmm_gradle_module}:linkDebugFrameworkIosSimulatorArm64"
+        
+        cmd = [self.config.gradle_wrapper]
+        if clean:
+            cmd.append("clean")
+        cmd.append(task)
+        
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=self.repo_root,
+                capture_output=True,
+                text=True,
+                timeout=1800
+            )
+            elapsed = time.perf_counter() - start
+            
+            # Save log
+            log_content = f"Command: {' '.join(cmd)}\n\n{result.stdout}\n\n{result.stderr}"
+            log_path.write_text(log_content)
+            
+            # Parse metrics
+            metrics = parse_gradle_output(result.stdout + result.stderr, elapsed)
+            
+            return result.returncode == 0, elapsed, metrics
+        
+        except Exception as e:
+            elapsed = time.perf_counter() - start
+            metrics = GradleBuildMetrics(total_wall_time_seconds=elapsed)
+            log_path.write_text(f"Error: {e}")
+            return False, elapsed, metrics
+    
+    def build_gradle_xcframework(self, log_path: Path) -> Tuple[bool, float, GradleBuildMetrics]:
+        """Build full XCFramework with Gradle."""
+        start = time.perf_counter()
+        
+        task = self._detected_xcframework_task or f"{self.config.kmm_gradle_module}:assemble{self.config.kmm_framework_name}XCFramework"
+        
+        cmd = [self.config.gradle_wrapper, task]
+        
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=self.repo_root,
+                capture_output=True,
+                text=True,
+                timeout=1800
+            )
+            elapsed = time.perf_counter() - start
+            
+            log_content = f"Command: {' '.join(cmd)}\n\n{result.stdout}\n\n{result.stderr}"
+            log_path.write_text(log_content)
+            
+            metrics = parse_gradle_output(result.stdout + result.stderr, elapsed)
+            
+            return result.returncode == 0, elapsed, metrics
+        
+        except Exception as e:
+            elapsed = time.perf_counter() - start
+            metrics = GradleBuildMetrics(total_wall_time_seconds=elapsed)
+            log_path.write_text(f"Error: {e}")
+            return False, elapsed, metrics
+    
+    def copy_framework_to_expected_location(self) -> Tuple[bool, float]:
+        """Copy the built KMM framework to where iOS project expects it."""
+        start = time.perf_counter()
+        
+        # Common output paths for KMM framework
+        module_path = self.config.kmm_gradle_module.replace(":", "/").lstrip("/")
+        possible_sources = [
+            self.repo_root / module_path / "build" / "bin" / "iosSimulatorArm64" / "debugFramework" / f"{self.config.kmm_framework_name}.framework",
+            self.repo_root / module_path / "build" / "bin" / "iosArm64" / "debugFramework" / f"{self.config.kmm_framework_name}.framework",
+            self.repo_root / module_path / "build" / "xcode-frameworks" / f"{self.config.kmm_framework_name}.framework",
+        ]
+        
+        dest = Path(self.config.kmm_framework_output_path) / f"{self.config.kmm_framework_name}.framework"
+        
+        for source in possible_sources:
+            if source.exists():
+                if dest.exists():
+                    shutil.rmtree(dest)
+                shutil.copytree(source, dest)
+                elapsed = time.perf_counter() - start
+                return True, elapsed
+        
+        elapsed = time.perf_counter() - start
+        return False, elapsed
+    
+    def apply_toggle(self, toggle_name: str) -> bool:
+        """Apply a code toggle for incremental build testing."""
+        toggle_map = {
+            "swift_internal": (ToggleType.SWIFT_INTERNAL, self.config.swift_toggle_file),
+            "swift_public": (ToggleType.SWIFT_PUBLIC, self.config.swift_toggle_file),
+            "kotlin_internal": (ToggleType.KOTLIN_INTERNAL, self.config.kotlin_toggle_file),
+            "kotlin_public": (ToggleType.KOTLIN_PUBLIC, self.config.kotlin_toggle_file),
+            "ios_app": (ToggleType.IOS_APP, self.config.ios_app_toggle_file),
+        }
+        
+        if toggle_name not in toggle_map:
+            print(f"  Warning: Unknown toggle: {toggle_name}")
+            return False
+        
+        toggle_type, file_path = toggle_map[toggle_name]
+        if not file_path:
+            print(f"  Warning: No file configured for toggle: {toggle_name}")
+            return False
+        
+        return self.toggle_manager.apply_toggle(toggle_type, file_path, to_state="B")
+    
+    def restore_toggles(self) -> None:
+        """Restore all code files to original state."""
+        self.toggle_manager.restore_all()
+        
+        # Also try git restore for safety
+        files_to_restore = [
+            self.config.swift_toggle_file,
+            self.config.kotlin_toggle_file,
+            self.config.ios_app_toggle_file,
+        ]
+        files_to_restore = [f for f in files_to_restore if f]
+        
+        if files_to_restore:
+            self.toggle_manager.restore_via_git(files_to_restore)
+    
+    def run_scenario(self, scenario_id: str, scenario: Dict[str, Any]) -> List[TrialMetrics]:
+        """Run a single benchmark scenario for N trials."""
+        print(f"\n{'='*60}")
+        print(f"Scenario {scenario_id}: {scenario['name']}")
+        print(f"  {scenario['description']}")
+        print(f"  Type: {scenario['type']}, Clean: {scenario.get('clean', False)}")
+        print(f"{'='*60}")
+        
+        trials: List[TrialMetrics] = []
+        total_runs = self.config.warmup_runs + self.config.num_trials
+        
+        for run_idx in range(total_runs):
+            is_warmup = run_idx < self.config.warmup_runs
+            trial_num = 0 if is_warmup else (run_idx - self.config.warmup_runs + 1)
+            
+            run_label = "Warmup" if is_warmup else f"Trial {trial_num}/{self.config.num_trials}"
+            print(f"\n  [{run_label}]")
+            
+            # Prepare the build state
+            if scenario.get("clean"):
+                print("    Cleaning DerivedData...", end=" ", flush=True)
+                self.clean_derived_data()
+                print("done")
+                
+                if scenario["type"] in ("kmm", "kmm_packaging") and not scenario.get("skip_gradle"):
+                    print("    Cleaning Gradle...", end=" ", flush=True)
+                    success, clean_time, _ = self.clean_gradle()
+                    print(f"done ({clean_time:.1f}s)")
+            
+            # Apply toggle if needed (for incremental builds)
+            if scenario.get("toggle") and not scenario.get("clean"):
+                # IMPORTANT: We must build state A first, THEN apply toggle to state B
+                # This ensures the build cache has state A, and we measure the A→B transition
+                print("    Building base state (A) first...")
+                self._build_base_state(scenario)
+                
+                # Apply the toggle to change from A to B
+                print(f"    Applying toggle: {scenario['toggle']}...", end=" ", flush=True)
+                success = self.apply_toggle(scenario["toggle"])
+                if success:
+                    print("done")
+                else:
+                    print("WARNING: toggle may not have changed the file!")
+            
+            # Run the actual build
+            timestamp = datetime.now().isoformat()
+            trial = TrialMetrics(
+                trial_number=trial_num,
+                scenario_id=scenario_id,
+                timestamp=timestamp,
+            )
+            
+            log_prefix = f"{scenario_id}_{'warmup' if is_warmup else f'trial{trial_num}'}"
+            
+            try:
+                if scenario["type"] == "swift":
+                    trial = self._run_swift_build(trial, log_prefix)
+                elif scenario["type"] == "kmm":
+                    trial = self._run_kmm_build(trial, log_prefix, scenario)
+                elif scenario["type"] == "kmm_packaging":
+                    trial = self._run_kmm_packaging(trial, log_prefix)
+                
+                status = "SUCCESS" if trial.success else "FAILED"
+                print(f"    Result: {status} in {trial.total_wall_time_seconds:.2f}s")
+                
+            except Exception as e:
+                trial.success = False
+                trial.error_message = str(e)
+                print(f"    Error: {e}")
+            
+            # Restore toggle state after each run
+            if scenario.get("toggle"):
+                self.toggle_manager.restore_all()
+            
+            # Only record non-warmup trials
+            if not is_warmup:
+                trials.append(trial)
+        
+        return trials
+    
+    def _build_base_state(self, scenario: Dict[str, Any]) -> None:
+        """Build the base state before applying toggles."""
+        if scenario["type"] == "swift":
+            log_path = self.raw_logs_dir / "base_swift.log"
+            self.build_xcode(log_path)
+        elif scenario["type"] == "kmm":
+            if not scenario.get("skip_gradle"):
+                gradle_log = self.raw_logs_dir / "base_gradle.log"
+                if scenario.get("use_xcframework"):
+                    self.build_gradle_xcframework(gradle_log)
+                else:
+                    self.build_gradle_framework(gradle_log)
+                    self.copy_framework_to_expected_location()
+            xcode_log = self.raw_logs_dir / "base_xcode.log"
+            self.build_xcode(xcode_log)
+    
+    def _run_swift_build(self, trial: TrialMetrics, log_prefix: str) -> TrialMetrics:
+        """Run Swift-only build scenario."""
+        log_path = self.raw_logs_dir / f"{log_prefix}_xcode.log"
+        
+        print("    Building with xcodebuild...", end=" ", flush=True)
+        success, elapsed, metrics = self.build_xcode(log_path)
+        print(f"done ({elapsed:.1f}s)")
+        
+        trial.xcode_time_seconds = elapsed
+        trial.total_wall_time_seconds = elapsed
+        trial.xcode_metrics = metrics
+        trial.success = success
+        
+        return trial
+    
+    def _run_kmm_build(self, trial: TrialMetrics, log_prefix: str, scenario: Dict[str, Any]) -> TrialMetrics:
+        """Run KMM build scenario."""
+        total_start = time.perf_counter()
+        
+        # Gradle build (if needed)
+        if not scenario.get("skip_gradle"):
+            gradle_log = self.raw_logs_dir / f"{log_prefix}_gradle.log"
+            
+            # Use XCFramework if specified, otherwise single-arch framework
+            if scenario.get("use_xcframework"):
+                print("    Building XCFramework...", end=" ", flush=True)
+                gradle_success, gradle_time, gradle_metrics = self.build_gradle_xcframework(gradle_log)
+            else:
+                print("    Building KMM framework...", end=" ", flush=True)
+                gradle_success, gradle_time, gradle_metrics = self.build_gradle_framework(
+                    gradle_log, clean=scenario.get("clean", False)
+                )
+            print(f"done ({gradle_time:.1f}s)")
+            
+            trial.gradle_time_seconds = gradle_time
+            trial.gradle_metrics = gradle_metrics
+            
+            if not gradle_success:
+                trial.success = False
+                trial.error_message = "Gradle build failed"
+                trial.total_wall_time_seconds = time.perf_counter() - total_start
+                return trial
+            
+            # Copy framework (only needed for non-XCFramework builds)
+            if not scenario.get("use_xcframework"):
+                print("    Copying framework...", end=" ", flush=True)
+                copy_success, copy_time = self.copy_framework_to_expected_location()
+                print(f"done ({copy_time:.2f}s)")
+                trial.framework_copy_time_seconds = copy_time
+        
+        # Xcode build
+        xcode_log = self.raw_logs_dir / f"{log_prefix}_xcode.log"
+        print("    Building with xcodebuild...", end=" ", flush=True)
+        xcode_success, xcode_time, xcode_metrics = self.build_xcode(xcode_log)
+        print(f"done ({xcode_time:.1f}s)")
+        
+        trial.xcode_time_seconds = xcode_time
+        trial.xcode_metrics = xcode_metrics
+        trial.total_wall_time_seconds = time.perf_counter() - total_start
+        trial.success = xcode_success
+        
+        return trial
+    
+    def _run_kmm_packaging(self, trial: TrialMetrics, log_prefix: str) -> TrialMetrics:
+        """Run KMM XCFramework packaging scenario."""
+        log_path = self.raw_logs_dir / f"{log_prefix}_gradle.log"
+        
+        print("    Building XCFramework...", end=" ", flush=True)
+        success, elapsed, metrics = self.build_gradle_xcframework(log_path)
+        print(f"done ({elapsed:.1f}s)")
+        
+        trial.gradle_time_seconds = elapsed
+        trial.total_wall_time_seconds = elapsed
+        trial.gradle_metrics = metrics
+        trial.success = success
+        
+        return trial
+    
+    def run_all_scenarios(self, scenario_filter: Optional[List[str]] = None) -> None:
+        """Run all configured scenarios."""
+        scenarios = get_scenarios(scenario_filter)
+        
+        print(f"\nRunning {len(scenarios)} scenarios with {self.config.num_trials} trials each")
+        print(f"Warmup runs per scenario: {self.config.warmup_runs}")
+        
+        for scenario_id, scenario in scenarios.items():
+            try:
+                trials = self.run_scenario(scenario_id, scenario)
+                self.all_results[scenario_id] = trials
+            except Exception as e:
+                print(f"Error running scenario {scenario_id}: {e}")
+                self.all_results[scenario_id] = []
+            finally:
+                # Always restore toggles
+                self.restore_toggles()
+    
+    def generate_results_json(self) -> Path:
+        """Generate results.json with all data."""
+        output = {
+            "environment": self.environment_info,
+            "config": {
+                "num_trials": self.config.num_trials,
+                "warmup_runs": self.config.warmup_runs,
+                "workspace": self.config.workspace,
+                "scheme": self.config.ios_scheme,
+                "configuration": self.config.configuration,
+                "destination": self.config.destination,
+            },
+            "scenarios": {},
+        }
+        
+        for scenario_id, trials in self.all_results.items():
+            scenario_def = SCENARIOS.get(scenario_id, {})
+            times = [t.total_wall_time_seconds for t in trials if t.success]
+            
+            output["scenarios"][scenario_id] = {
+                "name": scenario_def.get("name", scenario_id),
+                "description": scenario_def.get("description", ""),
+                "type": scenario_def.get("type", "unknown"),
+                "statistics": calculate_statistics(times),
+                "trials": [t.to_dict() for t in trials],
+            }
+        
+        output_path = self.results_dir / "results.json"
+        with open(output_path, "w") as f:
+            json.dump(output, f, indent=2)
+        
+        return output_path
+    
+    def generate_summary_md(self) -> Path:
+        """Generate human-readable summary.md with nice formatting."""
+        
+        # Helper to create a bar visualization
+        def make_bar(value: float, max_value: float, width: int = 20) -> str:
+            if max_value == 0:
+                return ""
+            filled = int((value / max_value) * width)
+            return "█" * filled + "░" * (width - filled)
+        
+        # Collect all stats first
+        all_stats = {}
+        max_time = 0
+        for scenario_id, trials in self.all_results.items():
+            times = [t.total_wall_time_seconds for t in trials if t.success]
+            if times:
+                stats = calculate_statistics(times)
+                all_stats[scenario_id] = stats
+                max_time = max(max_time, stats['max'])
+        
+        lines = [
+            "# iOS vs KMM Build Benchmark Results",
+            "",
+            "---",
+            "",
+            "## Environment",
+            "",
+            "| Property | Value |",
+            "|----------|-------|",
+            f"| **Xcode** | {self.environment_info.get('xcode_version', 'unknown')} |",
+            f"| **macOS** | {self.environment_info.get('macos_version', 'unknown')} |",
+            f"| **CPU** | {self.environment_info.get('cpu_model', 'unknown')} |",
+            f"| **Memory** | {self.environment_info.get('memory_gb', 'unknown')} GB |",
+            f"| **Kotlin** | {self.environment_info.get('kotlin_version', 'unknown')} |",
+            f"| **Gradle** | {self.environment_info.get('gradle_version', 'unknown')} |",
+            f"| **Git Commit** | `{self.environment_info.get('git_commit', 'unknown')[:12]}` |",
+            f"| **Date** | {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} |",
+            f"| **Trials** | {self.config.num_trials} per scenario |",
+            "",
+            "---",
+            "",
+            "## Results",
+            "",
+        ]
+        
+        # All scenarios table with visual bars
+        lines.extend([
+            "| Scenario | Time | Visualization |",
+            "|:---------|-----:|:--------------|",
+        ])
+        
+        for scenario_id in ['S1', 'S2', 'S3', 'S4']:
+            scenario_def = SCENARIOS.get(scenario_id, {})
+            name = scenario_def.get('name', scenario_id)
+            
+            if scenario_id in all_stats:
+                median = all_stats[scenario_id]['median']
+                bar = make_bar(median, max_time, 30)
+                lines.append(f"| **{name}** | `{median:.2f}s` | {bar} |")
+            else:
+                lines.append(f"| **{name}** | - | |")
+        
+        # Comparison section
+        lines.extend([
+            "",
+            "---",
+            "",
+            "## Comparison",
+            "",
+        ])
+        
+        # Clean builds comparison
+        ios_clean = all_stats.get('S1', {}).get('median', 0)
+        kmm_clean = all_stats.get('S2', {}).get('median', 0)
+        
+        if ios_clean and kmm_clean:
+            diff = kmm_clean - ios_clean
+            pct = ((kmm_clean / ios_clean) - 1) * 100 if ios_clean else 0
+            
+            lines.extend([
+                "### Clean Builds",
+                "",
+                "| Metric | iOS-only | KMM | Difference |",
+                "|:-------|:--------:|:---:|:-----------|",
+                f"| **Total Time** | `{ios_clean:.2f}s` | `{kmm_clean:.2f}s` | {'+' if diff >= 0 else ''}{diff:.2f}s ({'+' if pct >= 0 else ''}{pct:.0f}%) |",
+            ])
+            
+            # Break down KMM clean time
+            s2_trials = self.all_results.get('S2', [])
+            if s2_trials:
+                gradle_times = [t.gradle_time_seconds for t in s2_trials if t.gradle_time_seconds]
+                xcode_times = [t.xcode_time_seconds for t in s2_trials if t.xcode_time_seconds]
+                
+                if gradle_times:
+                    gradle_med = calculate_statistics(gradle_times)['median']
+                    lines.append(f"| **Gradle** | - | `{gradle_med:.2f}s` | |")
+                if xcode_times:
+                    xcode_med = calculate_statistics(xcode_times)['median']
+                    lines.append(f"| **Xcode** | `{ios_clean:.2f}s` | `{xcode_med:.2f}s` | |")
+            
+            lines.append("")
+        
+        # Incremental builds comparison
+        ios_inc = all_stats.get('S3', {}).get('median', 0)
+        kmm_inc = all_stats.get('S4', {}).get('median', 0)
+        
+        if ios_inc and kmm_inc:
+            diff = kmm_inc - ios_inc
+            pct = ((kmm_inc / ios_inc) - 1) * 100 if ios_inc else 0
+            
+            lines.extend([
+                "### Incremental Builds (Module Change)",
+                "",
+                "| Metric | iOS-only | KMM | Difference |",
+                "|:-------|:--------:|:---:|:-----------|",
+                f"| **Total Time** | `{ios_inc:.2f}s` | `{kmm_inc:.2f}s` | {'+' if diff >= 0 else ''}{diff:.2f}s ({'+' if pct >= 0 else ''}{pct:.0f}%) |",
+            ])
+            
+            # Break down KMM incremental time
+            s4_trials = self.all_results.get('S4', [])
+            if s4_trials:
+                gradle_times = [t.gradle_time_seconds for t in s4_trials if t.gradle_time_seconds]
+                xcode_times = [t.xcode_time_seconds for t in s4_trials if t.xcode_time_seconds]
+                
+                if gradle_times:
+                    gradle_med = calculate_statistics(gradle_times)['median']
+                    lines.append(f"| **Gradle** | - | `{gradle_med:.2f}s` | |")
+                if xcode_times:
+                    xcode_med = calculate_statistics(xcode_times)['median']
+                    lines.append(f"| **Xcode** | `{ios_inc:.2f}s` | `{xcode_med:.2f}s` | |")
+        
+        # Detailed stats
+        lines.extend([
+            "",
+            "---",
+            "",
+            "## Detailed Statistics",
+            "",
+            "| Scenario | Median | Min | Max | Std Dev |",
+            "|:---------|-------:|----:|----:|--------:|",
+        ])
+        
+        for scenario_id in ['S1', 'S2', 'S3', 'S4']:
+            scenario_def = SCENARIOS.get(scenario_id, {})
+            name = scenario_def.get('name', scenario_id)
+            
+            if scenario_id in all_stats:
+                s = all_stats[scenario_id]
+                lines.append(
+                    f"| **{name}** | `{s['median']:.2f}s` | {s['min']:.2f}s | {s['max']:.2f}s | ±{s['stddev']:.2f}s |"
+                )
+            else:
+                lines.append(f"| **{name}** | - | - | - | - |")
+        
+        # Per-trial breakdown
+        lines.extend([
+            "",
+            "---",
+            "",
+            "## Per-Trial Breakdown",
+            "",
+        ])
+        
+        for scenario_id in ['S1', 'S2', 'S3', 'S4']:
+            trials = self.all_results.get(scenario_id, [])
+            scenario_def = SCENARIOS.get(scenario_id, {})
+            
+            lines.append(f"### {scenario_def.get('name', scenario_id)}")
+            lines.append("")
+            lines.append(f"> {scenario_def.get('description', '')}")
+            lines.append("")
+            
+            if trials and any(t.success for t in trials):
+                lines.append("| Trial | Total | Gradle | Xcode | Status |")
+                lines.append("|------:|------:|-------:|------:|:------:|")
+                for t in trials:
+                    gradle = f"{t.gradle_time_seconds:.2f}s" if t.gradle_time_seconds else "-"
+                    xcode = f"{t.xcode_time_seconds:.2f}s" if t.xcode_time_seconds else "-"
+                    status = "OK" if t.success else "FAILED"
+                    lines.append(f"| {t.trial_number} | {t.total_wall_time_seconds:.2f}s | {gradle} | {xcode} | {status} |")
+                lines.append("")
+            else:
+                lines.append("*No successful trials*")
+                lines.append("")
+        
+        # Notes
+        lines.extend([
+            "---",
+            "",
+            "## Notes",
+            "",
+            "- All times are **wall-clock times** in seconds",
+            "- **Median** is used as the primary metric (more robust than mean)",
+            "- Gradle daemon is warmed up before benchmarks start",
+            "",
+            "### Scenarios",
+            "",
+            "| ID | Type | Description |",
+            "|:---|:-----|:------------|",
+            "| S1 | iOS Clean | Clean DerivedData → build from scratch |",
+            "| S2 | KMM Clean | Clean all → build Kotlin + app from scratch |",
+            "| S3 | iOS Incremental | Change Swift module → rebuild app |",
+            "| S4 | KMM Incremental | Change Kotlin → rebuild framework → rebuild app |",
+            "",
+            "---",
+            "",
+            f"*Raw logs: `{self.raw_logs_dir}`*",
+        ])
+        
+        output_path = self.results_dir / "summary.md"
+        output_path.write_text('\n'.join(lines))
+        
+        return output_path
+    
+    def cleanup(self) -> None:
+        """Clean up after benchmark run."""
+        print("\nCleaning up...")
+        self.restore_toggles()
+        print("Done.")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="iOS/KMM Build Benchmark Harness",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  python bench/run_bench.py                      # Run all scenarios
+  python bench/run_bench.py --scenarios S1,S5    # Run specific scenarios
+  python bench/run_bench.py --scenarios swift    # Run Swift-only scenarios
+  python bench/run_bench.py --scenarios kmm      # Run KMM scenarios
+  python bench/run_bench.py --scenarios clean    # Run clean build scenarios
+  python bench/run_bench.py --trials 5           # Use 5 trials instead of 7
+
+Environment Variables:
+  BENCH_WORKSPACE          Path to .xcworkspace or .xcodeproj
+  BENCH_IOS_SCHEME         Xcode scheme name (default: App)
+  BENCH_SWIFT_MODULE_TARGET  Swift module target name
+  BENCH_KMM_MODULE         Gradle module path (default: :shared)
+  BENCH_KMM_FRAMEWORK_NAME  KMM framework name (default: SharedKit)
+  BENCH_DESTINATION        Xcode destination (default: iOS Simulator,iPhone 15)
+  BENCH_NUM_TRIALS         Number of trials (default: 7)
+  BENCH_RESULTS_DIR        Output directory (default: ./bench-results)
+        """
+    )
+    
+    parser.add_argument(
+        "--scenarios", "-s",
+        type=str,
+        help="Comma-separated list of scenarios (S1-S9) or filters (swift,kmm,clean,incremental)"
+    )
+    parser.add_argument(
+        "--trials", "-n",
+        type=int,
+        help="Number of trials per scenario (default: 7)"
+    )
+    parser.add_argument(
+        "--warmup",
+        type=int,
+        default=1,
+        help="Number of warmup runs (default: 1)"
+    )
+    parser.add_argument(
+        "--list",
+        action="store_true",
+        help="List available scenarios and exit"
+    )
+    
+    args = parser.parse_args()
+    
+    # List scenarios if requested
+    if args.list:
+        print("Available Scenarios:")
+        print("-" * 60)
+        for sid, scenario in SCENARIOS.items():
+            print(f"  {sid}: {scenario['name']}")
+            print(f"      {scenario['description']}")
+            print(f"      Type: {scenario['type']}, Clean: {scenario.get('clean', False)}")
+            print()
+        return 0
+    
+    # Configure
+    config = BenchConfig.from_env()
+    
+    if args.trials:
+        config.num_trials = args.trials
+    if args.warmup:
+        config.warmup_runs = args.warmup
+    
+    # Parse scenario filter
+    scenario_filter = None
+    if args.scenarios:
+        scenario_filter = [s.strip() for s in args.scenarios.split(",")]
+    
+    # Detect repo root
+    repo_root = Path.cwd()
+    
+    # Create and run benchmark
+    runner = BenchmarkRunner(config, repo_root)
+    
+    try:
+        if not runner.setup():
+            print("Setup failed. Exiting.")
+            return 1
+        
+        runner.run_all_scenarios(scenario_filter)
+        
+        # Generate outputs
+        print("\n" + "=" * 60)
+        print("Generating reports...")
+        
+        json_path = runner.generate_results_json()
+        print(f"  Results JSON: {json_path}")
+        
+        md_path = runner.generate_summary_md()
+        print(f"  Summary: {md_path}")
+        
+        print("\nBenchmark complete!")
+        
+        # Print quick summary
+        print("\nQuick Summary (medians):")
+        print("-" * 40)
+        for scenario_id in sorted(runner.all_results.keys()):
+            trials = runner.all_results[scenario_id]
+            times = [t.total_wall_time_seconds for t in trials if t.success]
+            if times:
+                stats = calculate_statistics(times)
+                print(f"  {scenario_id}: {stats['median']:.2f}s")
+            else:
+                print(f"  {scenario_id}: FAILED")
+        
+        return 0
+    
+    except KeyboardInterrupt:
+        print("\n\nInterrupted by user.")
+        return 130
+    
+    finally:
+        runner.cleanup()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
