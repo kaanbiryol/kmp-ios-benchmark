@@ -1,8 +1,12 @@
 import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
 }
+
+// Check if fast LLVM mode is enabled (skips optimization passes for faster debug builds)
+val fastLlvm = findProperty("kotlin.native.llvm.fast")?.toString()?.toBoolean() ?: false
 
 kotlin {
     // Create XCFramework
@@ -17,6 +21,22 @@ kotlin {
             baseName = "SharedKit"
             isStatic = true
             xcf.add(this)
+        }
+        
+        // Configure fast LLVM mode if enabled
+        if (fastLlvm) {
+            iosTarget.compilations.all {
+                compileTaskProvider.configure {
+                    compilerOptions {
+                        // Skip LLVM optimization passes for faster debug builds
+                        // This trades runtime performance for build speed
+                        freeCompilerArgs.addAll(
+                            "-Xllvm-module-passes=default<O0>",
+                            "-Xllvm-lto-passes=internalize,globaldce,lto<O0>"
+                        )
+                    }
+                }
+            }
         }
     }
     

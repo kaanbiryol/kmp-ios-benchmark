@@ -4,6 +4,9 @@ plugins {
     alias(libs.plugins.kotlinMultiplatform)
 }
 
+// Check if fast LLVM mode is enabled (skips optimization passes for faster debug builds)
+val fastLlvm = findProperty("kotlin.native.llvm.fast")?.toString()?.toBoolean() ?: false
+
 kotlin {
     // Create XCFramework for this module
     val xcf = XCFramework("ModuleCKit")
@@ -17,6 +20,20 @@ kotlin {
             baseName = "ModuleCKit"
             isStatic = true
             xcf.add(this)
+        }
+        
+        // Configure fast LLVM mode if enabled
+        if (fastLlvm) {
+            iosTarget.compilations.all {
+                compileTaskProvider.configure {
+                    compilerOptions {
+                        freeCompilerArgs.addAll(
+                            "-Xllvm-module-passes=default<O0>",
+                            "-Xllvm-lto-passes=internalize,globaldce,lto<O0>"
+                        )
+                    }
+                }
+            }
         }
     }
     

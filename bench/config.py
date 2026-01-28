@@ -150,19 +150,23 @@ class BenchConfig:
 
 
 # Scenario definitions - Clean and Incremental for both iOS and KMM
+# Naming convention:
+#   s1, s2, s3 = Swift scenarios
+#   k1, k2, k3 = Kotlin/KMM scenarios (matching numbers are comparable)
+#   _opt suffix = optimized (uses kotlin.incremental.native=true + fast LLVM)
 SCENARIOS = {
     # ==========================================================================
     # CLEAN BUILDS (from scratch, no cache)
     # ==========================================================================
     
-    "S1": {
+    "s1": {
         "name": "iOS Clean Build",
         "description": "[CLEAN] Delete DerivedData → build Swift module + app from scratch",
         "type": "swift",
         "clean": True,
         "toggle": None,
     },
-    "S2": {
+    "k1": {
         "name": "KMM Clean Build",
         "description": "[CLEAN] Gradle clean + delete DerivedData → build Kotlin framework + app from scratch",
         "type": "kmm",
@@ -175,14 +179,14 @@ SCENARIOS = {
     # INCREMENTAL BUILDS - Single Module
     # ==========================================================================
     
-    "S3": {
+    "s2": {
         "name": "iOS Incremental (Single Module)",
         "description": "[INCREMENTAL] Change Swift module code → rebuild module + app",
         "type": "swift",
         "clean": False,
         "toggle": "swift_internal",
     },
-    "S4": {
+    "k2": {
         "name": "KMM Incremental (Default)",
         "description": "[INCREMENTAL] Change Kotlin code → rebuild framework (default settings)",
         "type": "kmm",
@@ -191,14 +195,15 @@ SCENARIOS = {
         "use_xcframework": False,
         "native_incremental": False,  # Baseline: without kotlin.incremental.native
     },
-    "S5": {
+    "k2_opt": {
         "name": "KMM Incremental (Optimized)",
-        "description": "[INCREMENTAL] Change Kotlin code → rebuild framework (with kotlin.incremental.native=true)",
+        "description": "[INCREMENTAL] Change Kotlin code → rebuild framework (with all optimizations: incremental + fast LLVM)",
         "type": "kmm",
         "clean": False,
         "toggle": "kotlin_internal",
         "use_xcframework": False,
-        "native_incremental": True,  # Optimized: with kotlin.incremental.native
+        "native_incremental": True,
+        "fast_llvm": True,
     },
     
     # ==========================================================================
@@ -207,14 +212,14 @@ SCENARIOS = {
     # Changing the leaf (ModuleC) triggers rebuild of entire chain
     # ==========================================================================
     
-    "S10": {
+    "s3": {
         "name": "iOS Incremental (3-Module Cascade)",
         "description": "[INCREMENTAL] Change leaf module → cascade rebuild → app",
         "type": "swift_multimodule",
         "clean": False,
         "toggle": "modulec_swift_internal",
     },
-    "S11": {
+    "k3": {
         "name": "KMM Incremental 3-Module (Default)",
         "description": "[INCREMENTAL] Change leaf module → cascade rebuild (default settings)",
         "type": "kmm_multimodule_separate",
@@ -222,58 +227,68 @@ SCENARIOS = {
         "toggle": "modulec_kotlin_internal",
         "native_incremental": False,
     },
-    "S12": {
+    "k3_opt": {
         "name": "KMM Incremental 3-Module (Optimized)",
-        "description": "[INCREMENTAL] Change leaf module → cascade rebuild (with kotlin.incremental.native=true)",
+        "description": "[INCREMENTAL] Change leaf module → cascade rebuild (with all optimizations: incremental + fast LLVM)",
         "type": "kmm_multimodule_separate",
         "clean": False,
         "toggle": "modulec_kotlin_internal",
         "native_incremental": True,
+        "fast_llvm": True,
     },
 }
 
 
 def get_scenarios(filter_list: Optional[List[str]] = None) -> dict:
-    """Get scenarios, optionally filtered."""
+    """Get scenarios, optionally filtered.
+    
+    Scenario IDs use the format:
+      s1, s2, s3 = Swift scenarios
+      k1, k2, k3 = Kotlin/KMM scenarios
+      _opt suffix = optimized (uses kotlin.incremental.native=true + fast LLVM)
+    
+    Matching numbers are comparable (e.g., s1 vs k1 = clean builds).
+    """
     if not filter_list:
         return SCENARIOS
     
     filtered = {}
     for key in filter_list:
-        key_upper = key.upper()
-        if key_upper in SCENARIOS:
-            filtered[key_upper] = SCENARIOS[key_upper]
-        elif key.lower() == "swift":
+        # Scenario IDs are lowercase (s1, k1, k2_opt, etc.)
+        key_lower = key.lower()
+        if key_lower in SCENARIOS:
+            filtered[key_lower] = SCENARIOS[key_lower]
+        elif key_lower == "swift":
             # Add all Swift scenarios (single module)
             for k, v in SCENARIOS.items():
                 if v["type"] == "swift":
                     filtered[k] = v
-        elif key.lower() == "kmm":
+        elif key_lower == "kmm":
             # Add all KMM scenarios (single module)
             for k, v in SCENARIOS.items():
                 if v["type"] in ("kmm", "kmm_packaging"):
                     filtered[k] = v
-        elif key.lower() == "clean":
+        elif key_lower == "clean":
             # Add all clean scenarios
             for k, v in SCENARIOS.items():
                 if v.get("clean"):
                     filtered[k] = v
-        elif key.lower() == "incremental":
+        elif key_lower == "incremental":
             # Add all incremental scenarios
             for k, v in SCENARIOS.items():
                 if not v.get("clean"):
                     filtered[k] = v
-        elif key.lower() == "multimodule":
+        elif key_lower == "multimodule":
             # Add all multi-module scenarios
             for k, v in SCENARIOS.items():
                 if "multimodule" in v["type"]:
                     filtered[k] = v
-        elif key.lower() == "swift_all":
+        elif key_lower == "swift_all":
             # Add all Swift scenarios including multi-module
             for k, v in SCENARIOS.items():
                 if v["type"].startswith("swift"):
                     filtered[k] = v
-        elif key.lower() == "kmm_all":
+        elif key_lower == "kmm_all":
             # Add all KMM scenarios including multi-module
             for k, v in SCENARIOS.items():
                 if v["type"].startswith("kmm"):

@@ -320,7 +320,7 @@ def main():
 
 3. Run the benchmark:
    python bench/run_bench.py --list          # See available scenarios
-   python bench/run_bench.py --scenarios S1  # Test with one scenario
+   python bench/run_bench.py --scenarios s1  # Test with one scenario
    python bench/run_bench.py                 # Run all scenarios
 
 4. View results:

@@ -7,10 +7,10 @@ A) Swift-only modular setup
 B) KMM setup (Kotlin shared module compiled to iOS framework)
 
 Usage:
-    python bench/run_bench.py                    # Run all scenarios
-    python bench/run_bench.py --scenarios S1,S5  # Run specific scenarios
-    python bench/run_bench.py --scenarios kmm    # Run KMM scenarios only
-    python bench/run_bench.py --trials 5         # Custom trial count
+    python bench/run_bench.py                        # Run all scenarios
+    python bench/run_bench.py --scenarios s1,k2_opt  # Run specific scenarios
+    python bench/run_bench.py --scenarios kmm        # Run KMM scenarios only
+    python bench/run_bench.py --trials 5             # Custom trial count
 """
 
 import argparse
@@ -430,6 +430,31 @@ class BenchmarkRunner:
         gradle_props.write_text(content)
         print(f"    Set kotlin.incremental.native={new_value}")
     
+    def set_fast_llvm(self, enabled: bool) -> None:
+        """Enable or disable fast LLVM mode (skip optimization passes) in gradle.properties."""
+        gradle_props = self.project_dir / "gradle.properties"
+        if not gradle_props.exists():
+            return
+        
+        content = gradle_props.read_text()
+        prop_line = "kotlin.native.llvm.fast="
+        new_value = "true" if enabled else "false"
+        
+        if prop_line in content:
+            # Replace existing value
+            import re
+            content = re.sub(
+                r'kotlin\.native\.llvm\.fast=\w+',
+                f'kotlin.native.llvm.fast={new_value}',
+                content
+            )
+        else:
+            # Add the property
+            content += f"\n# Fast LLVM mode (skip optimization passes for faster debug builds)\nkotlin.native.llvm.fast={new_value}\n"
+        
+        gradle_props.write_text(content)
+        print(f"    Set kotlin.native.llvm.fast={new_value}")
+    
     def run_scenario(self, scenario_id: str, scenario: Dict[str, Any]) -> List[TrialMetrics]:
         """Run a single benchmark scenario for N trials."""
         print(f"\n{'='*60}")
@@ -438,11 +463,17 @@ class BenchmarkRunner:
         print(f"  Type: {scenario['type']}, Clean: {scenario.get('clean', False)}")
         if "native_incremental" in scenario:
             print(f"  Native Incremental: {scenario['native_incremental']}")
+        if scenario.get("fast_llvm"):
+            print(f"  Fast LLVM: {scenario['fast_llvm']}")
         print(f"{'='*60}")
         
         # Configure native incremental setting for KMM scenarios
         if "native_incremental" in scenario and scenario["type"].startswith("kmm"):
             self.set_native_incremental(scenario["native_incremental"])
+        
+        # Configure fast LLVM setting for KMM scenarios
+        if scenario["type"].startswith("kmm"):
+            self.set_fast_llvm(scenario.get("fast_llvm", False))
         
         trials: List[TrialMetrics] = []
         total_runs = self.config.warmup_runs + self.config.num_trials
@@ -932,8 +963,8 @@ class BenchmarkRunner:
             "",
             "| Configuration | Settings | Description |",
             "|:--------------|:---------|:------------|",
-            "| **Default** | `kotlin.incremental.native=false` | Standard KMM build without native klib incremental compilation |",
-            "| **Optimized** | `kotlin.incremental.native=true` | Experimental flag that enables incremental compilation of klib artifacts |",
+            "| **Default** | `kotlin.incremental.native=false` | Standard KMM build without optimizations |",
+            "| **Optimized** | `kotlin.incremental.native=true` + `-Xllvm-*-passes=<O0>` | Incremental klib compilation + fast LLVM (skips optimization passes for faster debug builds) |",
             "",
             "Both configurations include these baseline optimizations:",
             "- `kotlin.native.cacheKind.*=static` (compiler caches for dependencies)",
@@ -954,16 +985,17 @@ class BenchmarkRunner:
         ]
         
         # Map each scenario to its baseline for comparison
-        # iOS scenarios are baselines, KMM scenarios compare to their iOS counterpart
+        # Swift scenarios are baselines, KMM scenarios compare to their Swift counterpart
+        # Naming: s1/k1 = clean, s2/k2 = incremental, s3/k3 = multi-module cascade
         baseline_map = {
-            'S1': None,   # iOS Clean Build - baseline
-            'S2': 'S1',   # KMM Clean Build vs iOS Clean Build
-            'S3': None,   # iOS Incremental - baseline
-            'S4': 'S3',   # KMM Incremental Default vs iOS Incremental
-            'S5': 'S3',   # KMM Incremental Optimized vs iOS Incremental
-            'S10': None,  # iOS 3-Module Cascade - baseline
-            'S11': 'S10', # KMM 3-Module Default vs iOS 3-Module
-            'S12': 'S10', # KMM 3-Module Optimized vs iOS 3-Module
+            's1': None,     # iOS Clean Build - baseline
+            'k1': 's1',     # KMM Clean Build vs iOS Clean Build
+            's2': None,     # iOS Incremental - baseline
+            'k2': 's2',     # KMM Incremental Default vs iOS Incremental
+            'k2_opt': 's2', # KMM Incremental Optimized vs iOS Incremental
+            's3': None,     # iOS 3-Module Cascade - baseline
+            'k3': 's3',     # KMM 3-Module Default vs iOS 3-Module
+            'k3_opt': 's3', # KMM 3-Module Optimized vs iOS 3-Module
         }
         
         def get_comparison_label(scenario_id: str) -> str:
@@ -1013,9 +1045,9 @@ class BenchmarkRunner:
             "",
         ])
         
-        # Single-module comparison (S1 vs S2, S3 vs S4)
-        ios_clean = all_stats.get('S1', {}).get('median', 0)
-        kmm_clean = all_stats.get('S2', {}).get('median', 0)
+        # Single-module comparison (s1 vs k1, s2 vs k2)
+        ios_clean = all_stats.get('s1', {}).get('median', 0)
+        kmm_clean = all_stats.get('k1', {}).get('median', 0)
         
         if ios_clean and kmm_clean:
             diff = kmm_clean - ios_clean
@@ -1030,7 +1062,7 @@ class BenchmarkRunner:
             ])
             
             # Break down KMM clean time
-            s2_trials = self.all_results.get('S2', [])
+            s2_trials = self.all_results.get('k1', [])
             if s2_trials:
                 gradle_times = [t.gradle_time_seconds for t in s2_trials if t.gradle_time_seconds]
                 xcode_times = [t.xcode_time_seconds for t in s2_trials if t.xcode_time_seconds]
@@ -1045,8 +1077,8 @@ class BenchmarkRunner:
             lines.append("")
         
         # Single-module incremental comparison
-        ios_inc = all_stats.get('S3', {}).get('median', 0)
-        kmm_inc = all_stats.get('S4', {}).get('median', 0)
+        ios_inc = all_stats.get('s2', {}).get('median', 0)
+        kmm_inc = all_stats.get('k2', {}).get('median', 0)
         
         if ios_inc and kmm_inc:
             diff = kmm_inc - ios_inc
@@ -1061,10 +1093,10 @@ class BenchmarkRunner:
             ])
             
             # Break down KMM incremental time
-            s4_trials = self.all_results.get('S4', [])
-            if s4_trials:
-                gradle_times = [t.gradle_time_seconds for t in s4_trials if t.gradle_time_seconds]
-                xcode_times = [t.xcode_time_seconds for t in s4_trials if t.xcode_time_seconds]
+            k2_trials = self.all_results.get('k2', [])
+            if k2_trials:
+                gradle_times = [t.gradle_time_seconds for t in k2_trials if t.gradle_time_seconds]
+                xcode_times = [t.xcode_time_seconds for t in k2_trials if t.xcode_time_seconds]
                 
                 if gradle_times:
                     gradle_med = calculate_statistics(gradle_times)['median']
@@ -1075,10 +1107,10 @@ class BenchmarkRunner:
             
             lines.append("")
         
-        # Multi-module comparison (S10 vs S11 vs S12)
-        swift_multi = all_stats.get('S10', {}).get('median', 0)
-        kmm_umbrella = all_stats.get('S11', {}).get('median', 0)
-        kmm_separate = all_stats.get('S12', {}).get('median', 0)
+        # Multi-module comparison (s3 vs k3 vs k3_opt)
+        swift_multi = all_stats.get('s3', {}).get('median', 0)
+        kmm_umbrella = all_stats.get('k3', {}).get('median', 0)
+        kmm_separate = all_stats.get('k3_opt', {}).get('median', 0)
         
         if swift_multi and (kmm_umbrella or kmm_separate):
             lines.extend([
@@ -1089,28 +1121,28 @@ class BenchmarkRunner:
             ])
             
             # Swift multi-module
-            s10_trials = self.all_results.get('S10', [])
-            if s10_trials:
-                xcode_times = [t.xcode_time_seconds for t in s10_trials if t.xcode_time_seconds]
+            s3_trials = self.all_results.get('s3', [])
+            if s3_trials:
+                xcode_times = [t.xcode_time_seconds for t in s3_trials if t.xcode_time_seconds]
                 xcode_med = calculate_statistics(xcode_times)['median'] if xcode_times else swift_multi
                 lines.append(f"| **Swift 3-Module** | `{swift_multi:.2f}s` | - | `{xcode_med:.2f}s` | baseline |")
             
-            # KMM 3-module Default (S11)
+            # KMM 3-module Default (k3)
             if kmm_umbrella:
-                s11_trials = self.all_results.get('S11', [])
-                gradle_times = [t.gradle_time_seconds for t in s11_trials if t.gradle_time_seconds]
-                xcode_times = [t.xcode_time_seconds for t in s11_trials if t.xcode_time_seconds]
+                k3_trials = self.all_results.get('k3', [])
+                gradle_times = [t.gradle_time_seconds for t in k3_trials if t.gradle_time_seconds]
+                xcode_times = [t.xcode_time_seconds for t in k3_trials if t.xcode_time_seconds]
                 gradle_med = calculate_statistics(gradle_times)['median'] if gradle_times else 0
                 xcode_med = calculate_statistics(xcode_times)['median'] if xcode_times else 0
                 diff = kmm_umbrella - swift_multi
                 pct = ((kmm_umbrella / swift_multi) - 1) * 100 if swift_multi else 0
                 lines.append(f"| **KMM 3-Module (Default)** | `{kmm_umbrella:.2f}s` | `{gradle_med:.2f}s` | `{xcode_med:.2f}s` | +{diff:.2f}s (+{pct:.0f}%) |")
             
-            # KMM 3-module Optimized (S12)
+            # KMM 3-module Optimized (k3_opt)
             if kmm_separate:
-                s12_trials = self.all_results.get('S12', [])
-                gradle_times = [t.gradle_time_seconds for t in s12_trials if t.gradle_time_seconds]
-                xcode_times = [t.xcode_time_seconds for t in s12_trials if t.xcode_time_seconds]
+                k3_opt_trials = self.all_results.get('k3_opt', [])
+                gradle_times = [t.gradle_time_seconds for t in k3_opt_trials if t.gradle_time_seconds]
+                xcode_times = [t.xcode_time_seconds for t in k3_opt_trials if t.xcode_time_seconds]
                 gradle_med = calculate_statistics(gradle_times)['median'] if gradle_times else 0
                 xcode_med = calculate_statistics(xcode_times)['median'] if xcode_times else 0
                 diff = kmm_separate - swift_multi
@@ -1120,20 +1152,20 @@ class BenchmarkRunner:
             lines.append("")
         
         # Default vs Optimized KMM comparison
-        kmm_default = all_stats.get('S4', {}).get('median', 0)
-        kmm_optimized = all_stats.get('S5', {}).get('median', 0)
+        kmm_default = all_stats.get('k2', {}).get('median', 0)
+        kmm_optimized = all_stats.get('k2_opt', {}).get('median', 0)
         
         if kmm_default and kmm_optimized:
             improvement = kmm_default - kmm_optimized
             improvement_pct = (improvement / kmm_default) * 100 if kmm_default else 0
             
             # Get Gradle times for both
-            s4_trials = self.all_results.get('S4', [])
-            s5_trials = self.all_results.get('S5', [])
-            s4_gradle = calculate_statistics([t.gradle_time_seconds for t in s4_trials if t.gradle_time_seconds])['median'] if s4_trials else 0
-            s5_gradle = calculate_statistics([t.gradle_time_seconds for t in s5_trials if t.gradle_time_seconds])['median'] if s5_trials else 0
-            gradle_improvement = s4_gradle - s5_gradle
-            gradle_improvement_pct = (gradle_improvement / s4_gradle) * 100 if s4_gradle else 0
+            k2_trials = self.all_results.get('k2', [])
+            k2_opt_trials = self.all_results.get('k2_opt', [])
+            k2_gradle = calculate_statistics([t.gradle_time_seconds for t in k2_trials if t.gradle_time_seconds])['median'] if k2_trials else 0
+            k2_opt_gradle = calculate_statistics([t.gradle_time_seconds for t in k2_opt_trials if t.gradle_time_seconds])['median'] if k2_opt_trials else 0
+            gradle_improvement = k2_gradle - k2_opt_gradle
+            gradle_improvement_pct = (gradle_improvement / k2_gradle) * 100 if k2_gradle else 0
             
             lines.extend([
                 "### KMM Incremental: Default vs Optimized",
@@ -1141,9 +1173,9 @@ class BenchmarkRunner:
                 "Impact of `kotlin.incremental.native=true` on incremental builds:",
                 "",
                 "| Metric | Default | Optimized | Improvement |",
-                "|:-------|--------:|----------:|:------------|",
+                "|:-------|--------:|-------------:|:------------|",
                 f"| **Total Time** | `{kmm_default:.2f}s` | `{kmm_optimized:.2f}s` | **-{improvement:.2f}s (-{improvement_pct:.0f}%)** |",
-                f"| **Gradle Time** | `{s4_gradle:.2f}s` | `{s5_gradle:.2f}s` | **-{gradle_improvement:.2f}s (-{gradle_improvement_pct:.0f}%)** |",
+                f"| **Gradle Time** | `{k2_gradle:.2f}s` | `{k2_opt_gradle:.2f}s` | **-{gradle_improvement:.2f}s (-{gradle_improvement_pct:.0f}%)** |",
                 "",
                 "> **Note**: The `kotlin.incremental.native=true` flag enables experimental incremental",
                 "> compilation of klib artifacts. This significantly reduces Gradle rebuild time when",
@@ -1229,8 +1261,8 @@ class BenchmarkRunner:
             "",
             "### Scenarios",
             "",
-            "| ID | Type | Native Incremental | Description |",
-            "|:---|:-----|:------------------:|:------------|",
+            "| ID | Type | Native Incremental | Fast LLVM | Description |",
+            "|:---|:-----|:------------------:|:---------:|:------------|",
         ])
         
         # Dynamically list all scenarios that exist
@@ -1245,7 +1277,14 @@ class BenchmarkRunner:
                 native_inc = "❌ false"
             else:
                 native_inc = "-"
-            lines.append(f"| {scenario_id} | {stype} | {native_inc} | {desc} |")
+            fast_llvm = scenario_def.get('fast_llvm', '-')
+            if fast_llvm is True:
+                fast_llvm = "✅ O0"
+            elif fast_llvm is False:
+                fast_llvm = "❌"
+            else:
+                fast_llvm = "-"
+            lines.append(f"| {scenario_id} | {stype} | {native_inc} | {fast_llvm} | {desc} |")
         
         lines.extend([
             "",
@@ -1272,12 +1311,12 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python bench/run_bench.py                      # Run all scenarios
-  python bench/run_bench.py --scenarios S1,S5    # Run specific scenarios
-  python bench/run_bench.py --scenarios swift    # Run Swift-only scenarios
-  python bench/run_bench.py --scenarios kmm      # Run KMM scenarios
-  python bench/run_bench.py --scenarios clean    # Run clean build scenarios
-  python bench/run_bench.py --trials 5           # Use 5 trials instead of 7
+  python bench/run_bench.py                          # Run all scenarios
+  python bench/run_bench.py --scenarios s1,k2_opt    # Run specific scenarios
+  python bench/run_bench.py --scenarios swift        # Run Swift-only scenarios
+  python bench/run_bench.py --scenarios kmm          # Run KMM scenarios
+  python bench/run_bench.py --scenarios clean        # Run clean build scenarios
+  python bench/run_bench.py --trials 5               # Use 5 trials instead of 7
 
 Environment Variables:
   BENCH_WORKSPACE          Path to .xcworkspace or .xcodeproj
@@ -1294,7 +1333,7 @@ Environment Variables:
     parser.add_argument(
         "--scenarios", "-s",
         type=str,
-        help="Comma-separated list of scenarios (S1-S9) or filters (swift,kmm,clean,incremental)"
+        help="Comma-separated list of scenarios (s1,k1,s2,k2,k2_opt,s3,k3,k3_opt) or filters (swift,kmm,clean,incremental)"
     )
     parser.add_argument(
         "--trials", "-n",

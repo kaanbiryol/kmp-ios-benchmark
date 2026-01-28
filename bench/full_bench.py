@@ -11,7 +11,7 @@ Usage:
     python bench/full_bench.py                     # Run everything with defaults
     python bench/full_bench.py --files 50          # Generate 50 files per module
     python bench/full_bench.py --trials 3          # Run 3 trials per scenario
-    python bench/full_bench.py --scenarios S1,S2   # Run specific scenarios
+    python bench/full_bench.py --scenarios s1,k1   # Run specific scenarios
     python bench/full_bench.py --skip-generate     # Skip code generation
     python bench/full_bench.py --skip-xcode        # Skip Xcode project setup
 """
@@ -104,7 +104,7 @@ Examples:
     parser.add_argument(
         "--scenarios", "-s",
         type=str,
-        help="Comma-separated scenarios to run (e.g., S1,S2 or swift,kmm)"
+        help="Comma-separated scenarios to run (e.g., s1,k1 or swift,kmm)"
     )
     parser.add_argument(
         "--warmup",
