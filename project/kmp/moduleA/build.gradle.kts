@@ -13,9 +13,8 @@ kotlin {
     // Create XCFramework for umbrella strategy (MultiModuleKit)
     val xcfUmbrella = XCFramework("MultiModuleKit")
     
-    // iOS targets
+    // iOS targets (removed iosX64 - not needed on Apple Silicon Macs)
     listOf(
-        iosX64(),
         iosArm64(),
         iosSimulatorArm64()
     ).forEach { iosTarget ->

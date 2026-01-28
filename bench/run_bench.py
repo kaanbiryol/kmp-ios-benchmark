@@ -405,13 +405,44 @@ class BenchmarkRunner:
         if files_to_restore:
             self.toggle_manager.restore_via_git(files_to_restore)
     
+    def set_native_incremental(self, enabled: bool) -> None:
+        """Enable or disable kotlin.incremental.native in gradle.properties."""
+        gradle_props = self.project_dir / "gradle.properties"
+        if not gradle_props.exists():
+            return
+        
+        content = gradle_props.read_text()
+        prop_line = "kotlin.incremental.native="
+        new_value = "true" if enabled else "false"
+        
+        if prop_line in content:
+            # Replace existing value
+            import re
+            content = re.sub(
+                r'kotlin\.incremental\.native=\w+',
+                f'kotlin.incremental.native={new_value}',
+                content
+            )
+        else:
+            # Add the property
+            content += f"\n# Native incremental compilation\nkotlin.incremental.native={new_value}\n"
+        
+        gradle_props.write_text(content)
+        print(f"    Set kotlin.incremental.native={new_value}")
+    
     def run_scenario(self, scenario_id: str, scenario: Dict[str, Any]) -> List[TrialMetrics]:
         """Run a single benchmark scenario for N trials."""
         print(f"\n{'='*60}")
         print(f"Scenario {scenario_id}: {scenario['name']}")
         print(f"  {scenario['description']}")
         print(f"  Type: {scenario['type']}, Clean: {scenario.get('clean', False)}")
+        if "native_incremental" in scenario:
+            print(f"  Native Incremental: {scenario['native_incremental']}")
         print(f"{'='*60}")
+        
+        # Configure native incremental setting for KMM scenarios
+        if "native_incremental" in scenario and scenario["type"].startswith("kmm"):
+            self.set_native_incremental(scenario["native_incremental"])
         
         trials: List[TrialMetrics] = []
         total_runs = self.config.warmup_runs + self.config.num_trials
@@ -883,14 +914,82 @@ class BenchmarkRunner:
             "",
             "---",
             "",
+            "## Methodology",
+            "",
+            "### What We Measure",
+            "",
+            "Each scenario measures **wall-clock time** for a specific build operation:",
+            "",
+            "| Build Type | What It Measures |",
+            "|:-----------|:-----------------|",
+            "| **Clean Build** | Full build from scratch after clearing all caches (DerivedData + Gradle) |",
+            "| **Incremental Build** | Time to rebuild after a single-line code change in module internals |",
+            "| **Multi-Module Cascade** | Rebuild time when changing a leaf module that other modules depend on |",
+            "",
+            "### KMM Build Configuration",
+            "",
+            "KMM scenarios are tested with two configurations to show the impact of Gradle settings:",
+            "",
+            "| Configuration | Settings | Description |",
+            "|:--------------|:---------|:------------|",
+            "| **Default** | `kotlin.incremental.native=false` | Standard KMM build without native klib incremental compilation |",
+            "| **Optimized** | `kotlin.incremental.native=true` | Experimental flag that enables incremental compilation of klib artifacts |",
+            "",
+            "Both configurations include these baseline optimizations:",
+            "- `kotlin.native.cacheKind.*=static` (compiler caches for dependencies)",
+            "- `org.gradle.caching=true` (Gradle build cache)",
+            "- `org.gradle.configuration-cache=true`",
+            "- `org.gradle.parallel=true`",
+            "- Gradle daemon warmed up before benchmarks",
+            "",
+            "### Build Targets",
+            "",
+            "- **iOS/Swift**: Single architecture build for iOS Simulator (arm64)",
+            "- **KMM**: `linkDebugFrameworkIosSimulatorArm64` (single arch, debug mode)",
+            "",
+            "---",
+            "",
             "## Results",
             "",
         ]
         
+        # Map each scenario to its baseline for comparison
+        # iOS scenarios are baselines, KMM scenarios compare to their iOS counterpart
+        baseline_map = {
+            'S1': None,   # iOS Clean Build - baseline
+            'S2': 'S1',   # KMM Clean Build vs iOS Clean Build
+            'S3': None,   # iOS Incremental - baseline
+            'S4': 'S3',   # KMM Incremental Default vs iOS Incremental
+            'S5': 'S3',   # KMM Incremental Optimized vs iOS Incremental
+            'S10': None,  # iOS 3-Module Cascade - baseline
+            'S11': 'S10', # KMM 3-Module Default vs iOS 3-Module
+            'S12': 'S10', # KMM 3-Module Optimized vs iOS 3-Module
+        }
+        
+        def get_comparison_label(scenario_id: str) -> str:
+            """Get a comparison label like 'baseline', '+64% slower', '-10% faster'."""
+            baseline_id = baseline_map.get(scenario_id)
+            if baseline_id is None:
+                return "baseline"
+            
+            baseline_median = all_stats.get(baseline_id, {}).get('median', 0)
+            current_median = all_stats.get(scenario_id, {}).get('median', 0)
+            
+            if not baseline_median or not current_median:
+                return "-"
+            
+            pct_diff = ((current_median / baseline_median) - 1) * 100
+            if pct_diff > 0:
+                return f"+{pct_diff:.0f}% slower"
+            elif pct_diff < 0:
+                return f"{pct_diff:.0f}% faster"
+            else:
+                return "same"
+        
         # All scenarios table with visual bars - dynamically include all run scenarios
         lines.extend([
-            "| Scenario | Time | Visualization |",
-            "|:---------|-----:|:--------------|",
+            "| Scenario | Time | vs Baseline | Visualization |",
+            "|:---------|-----:|:------------|:--------------|",
         ])
         
         for scenario_id in run_scenario_ids:
@@ -900,9 +999,10 @@ class BenchmarkRunner:
             if scenario_id in all_stats:
                 median = all_stats[scenario_id]['median']
                 bar = make_bar(median, max_time, 30)
-                lines.append(f"| **{name}** | `{median:.2f}s` | {bar} |")
+                comparison = get_comparison_label(scenario_id)
+                lines.append(f"| **{name}** | `{median:.2f}s` | {comparison} | {bar} |")
             else:
-                lines.append(f"| **{name}** | - | |")
+                lines.append(f"| **{name}** | - | - | |")
         
         # Comparison section
         lines.extend([
@@ -995,20 +1095,61 @@ class BenchmarkRunner:
                 xcode_med = calculate_statistics(xcode_times)['median'] if xcode_times else swift_multi
                 lines.append(f"| **Swift 3-Module** | `{swift_multi:.2f}s` | - | `{xcode_med:.2f}s` | baseline |")
             
-            # KMM 3-module (S11 is now the 3-module cascade, previously was umbrella)
-            kmm_multi = kmm_umbrella or kmm_separate  # Use whichever is available
-            if kmm_multi:
-                # Try S11 first, then S12
-                s_trials = self.all_results.get('S11', []) or self.all_results.get('S12', [])
-                gradle_times = [t.gradle_time_seconds for t in s_trials if t.gradle_time_seconds]
-                xcode_times = [t.xcode_time_seconds for t in s_trials if t.xcode_time_seconds]
+            # KMM 3-module Default (S11)
+            if kmm_umbrella:
+                s11_trials = self.all_results.get('S11', [])
+                gradle_times = [t.gradle_time_seconds for t in s11_trials if t.gradle_time_seconds]
+                xcode_times = [t.xcode_time_seconds for t in s11_trials if t.xcode_time_seconds]
                 gradle_med = calculate_statistics(gradle_times)['median'] if gradle_times else 0
                 xcode_med = calculate_statistics(xcode_times)['median'] if xcode_times else 0
-                diff = kmm_multi - swift_multi
-                pct = ((kmm_multi / swift_multi) - 1) * 100 if swift_multi else 0
-                lines.append(f"| **KMM 3-Module** | `{kmm_multi:.2f}s` | `{gradle_med:.2f}s` | `{xcode_med:.2f}s` | +{diff:.2f}s (+{pct:.0f}%) |")
+                diff = kmm_umbrella - swift_multi
+                pct = ((kmm_umbrella / swift_multi) - 1) * 100 if swift_multi else 0
+                lines.append(f"| **KMM 3-Module (Default)** | `{kmm_umbrella:.2f}s` | `{gradle_med:.2f}s` | `{xcode_med:.2f}s` | +{diff:.2f}s (+{pct:.0f}%) |")
+            
+            # KMM 3-module Optimized (S12)
+            if kmm_separate:
+                s12_trials = self.all_results.get('S12', [])
+                gradle_times = [t.gradle_time_seconds for t in s12_trials if t.gradle_time_seconds]
+                xcode_times = [t.xcode_time_seconds for t in s12_trials if t.xcode_time_seconds]
+                gradle_med = calculate_statistics(gradle_times)['median'] if gradle_times else 0
+                xcode_med = calculate_statistics(xcode_times)['median'] if xcode_times else 0
+                diff = kmm_separate - swift_multi
+                pct = ((kmm_separate / swift_multi) - 1) * 100 if swift_multi else 0
+                lines.append(f"| **KMM 3-Module (Optimized)** | `{kmm_separate:.2f}s` | `{gradle_med:.2f}s` | `{xcode_med:.2f}s` | +{diff:.2f}s (+{pct:.0f}%) |")
             
             lines.append("")
+        
+        # Default vs Optimized KMM comparison
+        kmm_default = all_stats.get('S4', {}).get('median', 0)
+        kmm_optimized = all_stats.get('S5', {}).get('median', 0)
+        
+        if kmm_default and kmm_optimized:
+            improvement = kmm_default - kmm_optimized
+            improvement_pct = (improvement / kmm_default) * 100 if kmm_default else 0
+            
+            # Get Gradle times for both
+            s4_trials = self.all_results.get('S4', [])
+            s5_trials = self.all_results.get('S5', [])
+            s4_gradle = calculate_statistics([t.gradle_time_seconds for t in s4_trials if t.gradle_time_seconds])['median'] if s4_trials else 0
+            s5_gradle = calculate_statistics([t.gradle_time_seconds for t in s5_trials if t.gradle_time_seconds])['median'] if s5_trials else 0
+            gradle_improvement = s4_gradle - s5_gradle
+            gradle_improvement_pct = (gradle_improvement / s4_gradle) * 100 if s4_gradle else 0
+            
+            lines.extend([
+                "### KMM Incremental: Default vs Optimized",
+                "",
+                "Impact of `kotlin.incremental.native=true` on incremental builds:",
+                "",
+                "| Metric | Default | Optimized | Improvement |",
+                "|:-------|--------:|----------:|:------------|",
+                f"| **Total Time** | `{kmm_default:.2f}s` | `{kmm_optimized:.2f}s` | **-{improvement:.2f}s (-{improvement_pct:.0f}%)** |",
+                f"| **Gradle Time** | `{s4_gradle:.2f}s` | `{s5_gradle:.2f}s` | **-{gradle_improvement:.2f}s (-{gradle_improvement_pct:.0f}%)** |",
+                "",
+                "> **Note**: The `kotlin.incremental.native=true` flag enables experimental incremental",
+                "> compilation of klib artifacts. This significantly reduces Gradle rebuild time when",
+                "> only internal code changes (no public API modifications).",
+                "",
+            ])
         
         # Detailed stats for all run scenarios
         lines.extend([
@@ -1070,14 +1211,26 @@ class BenchmarkRunner:
             "",
             "## Notes",
             "",
-            "- All times are **wall-clock times** in seconds",
-            "- **Median** is used as the primary metric (more robust than mean)",
-            "- Gradle daemon is warmed up before benchmarks start",
+            "### Timing Breakdown",
+            "",
+            "| Column | Description |",
+            "|:-------|:------------|",
+            "| **Total** | Wall-clock time from start to finish (Gradle + Xcode + framework copy) |",
+            "| **Gradle** | Time spent running Kotlin/Native compilation and framework linking |",
+            "| **Xcode** | Time spent in xcodebuild (Swift compilation + app bundling) |",
+            "",
+            "### Key Observations",
+            "",
+            "- **Median** is used as the primary metric (more robust to outliers than mean)",
+            "- Gradle daemon is warmed up before benchmarks to avoid JIT overhead",
+            "- Swift incremental builds only recompile changed files",
+            "- Kotlin/Native re-links the entire framework on each change (even with incremental klib)",
+            "- The `kotlin.incremental.native=true` flag reduces klib recompilation but linking overhead remains",
             "",
             "### Scenarios",
             "",
-            "| ID | Type | Description |",
-            "|:---|:-----|:------------|",
+            "| ID | Type | Native Incremental | Description |",
+            "|:---|:-----|:------------------:|:------------|",
         ])
         
         # Dynamically list all scenarios that exist
@@ -1085,7 +1238,14 @@ class BenchmarkRunner:
             scenario_def = SCENARIOS[scenario_id]
             stype = scenario_def.get('type', 'unknown')
             desc = scenario_def.get('description', '')
-            lines.append(f"| {scenario_id} | {stype} | {desc} |")
+            native_inc = scenario_def.get('native_incremental', '-')
+            if native_inc is True:
+                native_inc = "✅ true"
+            elif native_inc is False:
+                native_inc = "❌ false"
+            else:
+                native_inc = "-"
+            lines.append(f"| {scenario_id} | {stype} | {native_inc} | {desc} |")
         
         lines.extend([
             "",

@@ -8,9 +8,8 @@ kotlin {
     // Create XCFramework
     val xcf = XCFramework("SharedKit")
     
-    // iOS targets
+    // iOS targets (removed iosX64 - not needed on Apple Silicon Macs)
     listOf(
-        iosX64(),
         iosArm64(),
         iosSimulatorArm64()
     ).forEach { iosTarget ->

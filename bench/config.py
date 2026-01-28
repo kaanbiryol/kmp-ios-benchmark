@@ -183,12 +183,22 @@ SCENARIOS = {
         "toggle": "swift_internal",
     },
     "S4": {
-        "name": "KMM Incremental (Single Module)",
-        "description": "[INCREMENTAL] Change Kotlin code → rebuild framework → rebuild app",
+        "name": "KMM Incremental (Default)",
+        "description": "[INCREMENTAL] Change Kotlin code → rebuild framework (default settings)",
         "type": "kmm",
         "clean": False,
         "toggle": "kotlin_internal",
         "use_xcframework": False,
+        "native_incremental": False,  # Baseline: without kotlin.incremental.native
+    },
+    "S5": {
+        "name": "KMM Incremental (Optimized)",
+        "description": "[INCREMENTAL] Change Kotlin code → rebuild framework (with kotlin.incremental.native=true)",
+        "type": "kmm",
+        "clean": False,
+        "toggle": "kotlin_internal",
+        "use_xcframework": False,
+        "native_incremental": True,  # Optimized: with kotlin.incremental.native
     },
     
     # ==========================================================================
@@ -205,11 +215,20 @@ SCENARIOS = {
         "toggle": "modulec_swift_internal",
     },
     "S11": {
-        "name": "KMM Incremental (3-Module Cascade)",
-        "description": "[INCREMENTAL] Change leaf module → cascade rebuild → app",
+        "name": "KMM Incremental 3-Module (Default)",
+        "description": "[INCREMENTAL] Change leaf module → cascade rebuild (default settings)",
         "type": "kmm_multimodule_separate",
         "clean": False,
         "toggle": "modulec_kotlin_internal",
+        "native_incremental": False,
+    },
+    "S12": {
+        "name": "KMM Incremental 3-Module (Optimized)",
+        "description": "[INCREMENTAL] Change leaf module → cascade rebuild (with kotlin.incremental.native=true)",
+        "type": "kmm_multimodule_separate",
+        "clean": False,
+        "toggle": "modulec_kotlin_internal",
+        "native_incremental": True,
     },
 }
 
