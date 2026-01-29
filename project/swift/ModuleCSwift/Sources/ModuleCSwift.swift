@@ -18,17 +18,18 @@ public struct CoreValue {
     }
 }
 // BENCH_STATE_B
+// private let cascadeTimestamp = __BENCH_TIMESTAMP__
 // public struct CoreValue {
 //     public let rawValue: Int
 //     public let cascadeMarker: Int
 //
-//     public init(_ value: Int, cascadeMarker: Int = __BENCH_TIMESTAMP__) {
+//     public init(_ value: Int) {
 //         self.rawValue = value
-//         self.cascadeMarker = cascadeMarker
+//         self.cascadeMarker = cascadeTimestamp
 //     }
 //
 //     public func doubled() -> CoreValue {
-//         return CoreValue(rawValue * 2, cascadeMarker: cascadeMarker)
+//         return CoreValue(rawValue * 2)
 //     }
 // }
 // BENCH_TOGGLE_END:modulec_cascade

@@ -17,9 +17,11 @@ class CoreValue(val rawValue: Int) {
     }
 }
 // BENCH_STATE_B
-// class CoreValue(val rawValue: Int, val cascadeMarker: Int = __BENCH_TIMESTAMP__) {
+// private const val cascadeTimestamp = __BENCH_TIMESTAMP__
+// class CoreValue(val rawValue: Int) {
+//     val cascadeMarker: Int = cascadeTimestamp  // Property, not constructor param - changes ABI
 //     fun doubled(): CoreValue {
-//         return CoreValue(rawValue * 2, cascadeMarker)
+//         return CoreValue(rawValue * 2)
 //     }
 // }
 // BENCH_TOGGLE_END:modulec_kotlin_cascade
