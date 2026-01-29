@@ -222,6 +222,15 @@ SCENARIOS = {
         "use_xcframework": False,
         "native_incremental": False,  # Baseline: without kotlin.incremental.native
     },
+    "kmm_incremental_opt": {
+        "name": "KMM Incremental (Single Module, Native Incremental)",
+        "description": "[INCREMENTAL][EXPERIMENTAL] Change Kotlin code → rebuild framework with kotlin.incremental.native",
+        "type": "kmm",
+        "clean": False,
+        "toggle": "kotlin_internal",
+        "use_xcframework": False,
+        "native_incremental": True,
+    },
     
     # ==========================================================================
     # PUBLIC API CHANGE SCENARIOS
@@ -242,7 +251,7 @@ SCENARIOS = {
         "clean": False,
         "toggle": "kotlin_public",
         "use_xcframework": False,
-        "native_incremental": True,
+        "native_incremental": False,
     },
     
     # ==========================================================================

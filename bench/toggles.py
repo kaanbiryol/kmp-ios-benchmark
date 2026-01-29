@@ -322,43 +322,6 @@ struct AppBenchToggle {
 '''
 
 
-def setup_toggle_files(repo_root: Path, config) -> dict[str, str]:
-    """
-    Set up toggle files in the repository.
-    Returns a dict mapping toggle type to file path.
-    """
-    created_files = {}
-    
-    # Swift module toggle
-    if config.swift_toggle_file:
-        swift_path = repo_root / config.swift_toggle_file
-        if not swift_path.exists():
-            swift_path.parent.mkdir(parents=True, exist_ok=True)
-            swift_path.write_text(create_swift_toggle_template())
-            created_files["swift"] = str(config.swift_toggle_file)
-            print(f"Created Swift toggle file: {config.swift_toggle_file}")
-    
-    # Kotlin toggle
-    if config.kotlin_toggle_file:
-        kotlin_path = repo_root / config.kotlin_toggle_file
-        if not kotlin_path.exists():
-            kotlin_path.parent.mkdir(parents=True, exist_ok=True)
-            kotlin_path.write_text(create_kotlin_toggle_template())
-            created_files["kotlin"] = str(config.kotlin_toggle_file)
-            print(f"Created Kotlin toggle file: {config.kotlin_toggle_file}")
-    
-    # iOS app toggle
-    if config.ios_app_toggle_file:
-        app_path = repo_root / config.ios_app_toggle_file
-        if not app_path.exists():
-            app_path.parent.mkdir(parents=True, exist_ok=True)
-            app_path.write_text(create_ios_app_toggle_template())
-            created_files["ios_app"] = str(config.ios_app_toggle_file)
-            print(f"Created iOS app toggle file: {config.ios_app_toggle_file}")
-    
-    return created_files
-
-
 if __name__ == "__main__":
     # Print templates for reference
     print("=== Swift Toggle Template ===")

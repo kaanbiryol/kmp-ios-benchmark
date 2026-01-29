@@ -47,6 +47,7 @@ SCENARIO_ORDER = [
     "kmm_clean_cold",
     "swift_incremental",
     "kmm_incremental",
+    "kmm_incremental_opt",
     "swift_incremental_public",
     "kmm_incremental_public",
     "swift_multimodule",
