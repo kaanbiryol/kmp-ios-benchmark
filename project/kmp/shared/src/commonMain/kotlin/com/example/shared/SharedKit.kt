@@ -5,19 +5,8 @@ package com.example.shared
  * This represents the "KMM" setup for benchmarking.
  */
 class SharedKit {
-    
-    /**
-     * Returns a greeting message.
-     */
-    fun greeting(): String {
-        return "Hello from SharedKit (Kotlin)!"
-    }
-    
-    /**
-     * Returns the platform name.
-     */
-    fun platform(): String {
-        return getPlatformName()
+    companion object {
+        const val version: String = "1.0.0"
     }
     
     /**
@@ -34,8 +23,3 @@ class SharedKit {
         return input * BenchToggle().value
     }
 }
-
-/**
- * Returns the platform name - implemented per platform.
- */
-expect fun getPlatformName(): String

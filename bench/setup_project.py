@@ -319,9 +319,9 @@ def main():
    - Kotlin files should be in source sets
 
 3. Run the benchmark:
-   python bench/run_bench.py --list          # See available scenarios
-   python bench/run_bench.py --scenarios s1  # Test with one scenario
-   python bench/run_bench.py                 # Run all scenarios
+   python bench/run_bench.py --list                 # See available scenarios
+   python bench/run_bench.py --scenarios swift_clean  # Test with one scenario
+   python bench/run_bench.py                        # Run all scenarios
 
 4. View results:
    cat bench/results/summary.md

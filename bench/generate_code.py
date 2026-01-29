@@ -473,8 +473,8 @@ def main():
         for module, count in results["kotlin"].items():
             print(f"  {module}: {count} files generated")
         
-        print("\nNote: You need to add the Swift Generated folders to your Xcode project!")
-        print("      Add Generated folder to each Swift module target (ModuleASwift, ModuleBSwift, ModuleCSwift)")
+        print("\nNote: Re-run the Xcode project generator to pick up new Swift files.")
+        print("      ruby bench/xcode/create_swift_multi_project.rb")
         return 0
     
     print(f"Generating source files...")
@@ -488,8 +488,8 @@ def main():
     print(f"Generated {swift_count} Swift files")
     print(f"Generated {kotlin_count} Kotlin files")
     print()
-    print("Note: You need to add the Swift files to your Xcode project!")
-    print("      Open project/BenchmarkApp.xcodeproj and add the Generated folder to SharedSwift target.")
+    print("Note: Re-run the Xcode project generator to pick up new Swift files.")
+    print("      ruby bench/xcode/create_swift_single_project.rb")
     
     return 0
 

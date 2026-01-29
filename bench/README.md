@@ -69,20 +69,26 @@ kmp-ios-benchmark/
 │   └── xcode/                     # Xcode project scripts
 │
 └── project/                        # Test project
-    ├── BenchmarkApp.xcworkspace   # Xcode workspace
-    ├── BenchmarkApp.xcodeproj     # Xcode project
-    ├── App/                       # iOS app target
-    ├── swift/                     # Swift framework modules
-    │   ├── SharedSwift/          # Single-module Swift
-    │   ├── ModuleASwift/         # Multi-module: depends on B
-    │   ├── ModuleBSwift/         # Multi-module: depends on C
-    │   └── ModuleCSwift/         # Multi-module: leaf
-    ├── kmp/                       # Kotlin Multiplatform modules
-    │   ├── shared/               # Single-module KMM
-    │   ├── moduleA/              # Multi-module: depends on B
-    │   ├── moduleB/              # Multi-module: depends on C
-    │   └── moduleC/              # Multi-module: leaf
-    ├── gradlew                    # Gradle wrapper
+    ├── BenchmarkAppSwiftSingle.xcodeproj  # Swift single-module (swift_clean, swift_incremental)
+    ├── BenchmarkAppSwiftMulti.xcodeproj   # Swift multi-module (swift_multimodule)
+    ├── BenchmarkAppKMM.xcodeproj          # KMM single-module (kmm_clean, kmm_incremental)
+    ├── BenchmarkAppKMMMultiModule.xcodeproj # KMM multi-module (kmm_multimodule)
+    ├── AppSwift/                   # App source (Swift single-module)
+    ├── AppSwiftMulti/              # App source (Swift multi-module)
+    ├── AppKMM/                     # App source (KMM single-module)
+    ├── AppKMMMultiModule/          # App source (KMM multi-module)
+    ├── Frameworks/                 # Pre-built KMM frameworks
+    ├── swift/                      # Swift framework modules
+    │   ├── SharedSwift/           # Single-module Swift
+    │   ├── ModuleASwift/          # Multi-module: depends on B
+    │   ├── ModuleBSwift/          # Multi-module: depends on C
+    │   └── ModuleCSwift/          # Multi-module: leaf
+    ├── kmp/                        # Kotlin Multiplatform modules
+    │   ├── shared/                # Single-module KMM
+    │   ├── moduleA/               # Multi-module: depends on B
+    │   ├── moduleB/               # Multi-module: depends on C
+    │   └── moduleC/               # Multi-module: leaf
+    ├── gradlew                     # Gradle wrapper
     ├── build.gradle.kts
     └── settings.gradle.kts
 ```
@@ -93,8 +99,10 @@ kmp-ios-benchmark/
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BENCH_WORKSPACE` | `BenchmarkApp.xcworkspace` | Path to .xcworkspace or .xcodeproj |
-| `BENCH_IOS_SCHEME` | `BenchmarkApp` | Xcode scheme name |
+| `BENCH_SWIFT_PROJECT` | `BenchmarkAppSwift.xcodeproj` | Swift-only Xcode project |
+| `BENCH_KMM_PROJECT` | `BenchmarkAppKMM.xcodeproj` | KMM Xcode project |
+| `BENCH_SWIFT_SCHEME` | `BenchmarkAppSwift` | Swift scheme name |
+| `BENCH_KMM_SCHEME` | `BenchmarkAppKMM` | KMM scheme name |
 | `BENCH_SWIFT_MODULE_TARGET` | `SharedSwift` | Swift module target name |
 | `BENCH_KMM_MODULE` | `:kmp:shared` | Gradle module path |
 | `BENCH_KMM_FRAMEWORK_NAME` | `SharedKit` | KMM framework base name |
@@ -102,7 +110,7 @@ kmp-ios-benchmark/
 | `BENCH_DESTINATION` | `platform=iOS Simulator,name=iPhone 16,OS=18.4` | Xcode destination |
 | `BENCH_DERIVED_DATA` | `./.derivedDataBench` | DerivedData path |
 | `BENCH_NUM_TRIALS` | `3` | Number of trials per scenario |
-| `BENCH_WARMUP_RUNS` | `1` | Warmup runs before measuring |
+| `BENCH_WARMUP_RUNS` | `0` | Warmup runs before measuring (set >0 to reduce noise) |
 | `BENCH_RESULTS_DIR` | `./bench/results` | Output directory |
 | `BENCH_PROJECT_DIR` | `project` | Directory containing Xcode/Gradle projects |
 
@@ -110,9 +118,10 @@ kmp-ios-benchmark/
 
 ```bash
 # Configure for your project
-export BENCH_WORKSPACE="MyApp.xcworkspace"
-export BENCH_IOS_SCHEME="MyApp"
-export BENCH_SWIFT_MODULE_TARGET="CoreModule"
+export BENCH_SWIFT_PROJECT="MyAppSwift.xcodeproj"
+export BENCH_KMM_PROJECT="MyAppKMM.xcodeproj"
+export BENCH_SWIFT_SCHEME="MyAppSwift"
+export BENCH_KMM_SCHEME="MyAppKMM"
 export BENCH_KMM_MODULE=":shared"
 export BENCH_KMM_FRAMEWORK_NAME="SharedKit"
 export BENCH_DESTINATION="platform=iOS Simulator,name=iPhone 16 Pro"
@@ -162,6 +171,13 @@ Key insights:
    - Copies framework to expected location
    - Runs `xcodebuild`
 
+### Clean vs Hot Cache Behavior
+
+- **Clean scenarios** clear DerivedData plus Xcode ModuleCache and project-local intermediates (e.g., `project/build`, `project/Frameworks`).
+- **Clean KMM runs** keep dependency/tool caches (shared `GRADLE_USER_HOME`, `KONAN_DATA_DIR`) but disable build/config caches via `--no-build-cache --no-configuration-cache`.
+- **Cold KMM runs** stop the Gradle daemon but keep dependency/tool caches (no cache isolation).
+- **Incremental/hot scenarios** keep default caches and can reuse the warmed Gradle daemon.
+
 ### Incremental Build Testing
 
 For incremental builds, the harness:
@@ -170,13 +186,17 @@ For incremental builds, the harness:
 3. Measures the rebuild time
 4. Restores the code back to "state A"
 
+State B can include a `__BENCH_TIMESTAMP__` placeholder, which the harness replaces
+per run to prevent Gradle build-cache hits on identical inputs while keeping
+normal incremental caches (daemon, dependency caches, DerivedData) hot.
+
 Toggle files contain markers like:
 ```swift
 // BENCH_TOGGLE_START:swift_internal
 // BENCH_STATE_A
 private let benchConstant = 42
 // BENCH_STATE_B
-// private let benchConstant = 43
+// private let benchConstant = __BENCH_TIMESTAMP__
 // BENCH_TOGGLE_END:swift_internal
 ```
 
@@ -192,7 +212,7 @@ Changing ModuleC triggers rebuilds up the chain.
 
 ### Noise Reduction
 
-- Warmup builds before measuring (not included in stats)
+- Optional warmup builds before measuring (disabled by default; not included in stats)
 - Multiple trials with median-based reporting
 - Controlled DerivedData location
 - Gradle daemon pre-warmed before benchmarks
@@ -222,11 +242,12 @@ Changing ModuleC triggers rebuilds up the chain.
 
 ## Troubleshooting
 
-### "No Xcode workspace/project detected"
+### "No Xcode project detected"
 
-Set the workspace path explicitly:
+Set the project paths explicitly:
 ```bash
-export BENCH_WORKSPACE="path/to/YourApp.xcworkspace"
+export BENCH_SWIFT_PROJECT="path/to/YourAppSwift.xcodeproj"
+export BENCH_KMM_PROJECT="path/to/YourAppKMM.xcodeproj"
 ```
 
 ### Gradle build fails

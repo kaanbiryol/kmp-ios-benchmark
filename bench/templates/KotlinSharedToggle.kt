@@ -18,7 +18,7 @@ package com.example.shared
 // BENCH_STATE_A
 private const val benchInternalConstant = 42
 // BENCH_STATE_B
-// private const val benchInternalConstant = 43
+// private const val benchInternalConstant = __BENCH_TIMESTAMP__
 // BENCH_TOGGLE_END:kotlin_internal
 
 // ============================================================================

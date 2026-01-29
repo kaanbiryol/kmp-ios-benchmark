@@ -16,7 +16,7 @@ import Foundation
 // BENCH_STATE_A
 private let benchInternalConstant = 42
 // BENCH_STATE_B
-// private let benchInternalConstant = 43
+// private let benchInternalConstant = __BENCH_TIMESTAMP__
 // BENCH_TOGGLE_END:swift_internal
 
 // ============================================================================

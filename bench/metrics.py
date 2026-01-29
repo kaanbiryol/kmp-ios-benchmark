@@ -24,6 +24,8 @@ class XcodeBuildMetrics:
     warnings_count: int = 0
     errors_count: int = 0
     build_succeeded: bool = False
+    app_bundle_size_bytes: Optional[int] = None
+    ipa_size_bytes: Optional[int] = None
     
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -39,6 +41,7 @@ class GradleBuildMetrics:
     tasks_from_cache: int = 0
     build_succeeded: bool = False
     kotlin_compile_time_seconds: Optional[float] = None
+    framework_size_bytes: Optional[int] = None
     
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

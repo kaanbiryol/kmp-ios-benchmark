@@ -5,18 +5,19 @@ import Foundation
 public struct Utilities {
     public init() {}
     
-    /// Format a number with thousands separator
+    /// Format a number with thousands separator.
     public func formatNumber(_ value: Int) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        return formatter.string(from: NSNumber(value: value)) ?? String(value)
-    }
-    
-    /// Get current timestamp
-    public func currentTimestamp() -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter.string(from: Date())
+        let reversed = String(String(value).reversed())
+        var chunks: [String] = []
+        var index = reversed.startIndex
+        
+        while index < reversed.endIndex {
+            let nextIndex = reversed.index(index, offsetBy: 3, limitedBy: reversed.endIndex) ?? reversed.endIndex
+            chunks.append(String(reversed[index..<nextIndex]))
+            index = nextIndex
+        }
+        
+        return String(chunks.joined(separator: ",").reversed())
     }
     
     /// Simple hash function
@@ -26,5 +27,10 @@ public struct Utilities {
             hash = 31 &* hash &+ Int(char.value)
         }
         return hash
+    }
+    
+    /// Check if a string is a valid email format (simple check).
+    public func isValidEmail(_ email: String) -> Bool {
+        return email.contains("@") && email.contains(".")
     }
 }

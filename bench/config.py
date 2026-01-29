@@ -14,12 +14,32 @@ from pathlib import Path
 class BenchConfig:
     """Configuration for benchmark runs."""
     
-    # Project paths - detect or override (relative to project_dir)
-    workspace: str = field(default_factory=lambda: os.environ.get(
-        "BENCH_WORKSPACE", "BenchmarkApp.xcworkspace"
+    # Project paths - separate Xcode projects for Swift and KMM (relative to project_dir)
+    # Single-module projects
+    swift_project: str = field(default_factory=lambda: os.environ.get(
+        "BENCH_SWIFT_PROJECT", "BenchmarkAppSwiftSingle.xcodeproj"
     ))
-    ios_scheme: str = field(default_factory=lambda: os.environ.get(
-        "BENCH_IOS_SCHEME", "BenchmarkApp"
+    kmm_project: str = field(default_factory=lambda: os.environ.get(
+        "BENCH_KMM_PROJECT", "BenchmarkAppKMM.xcodeproj"
+    ))
+    swift_scheme: str = field(default_factory=lambda: os.environ.get(
+        "BENCH_SWIFT_SCHEME", "BenchmarkAppSwiftSingle"
+    ))
+    kmm_scheme: str = field(default_factory=lambda: os.environ.get(
+        "BENCH_KMM_SCHEME", "BenchmarkAppKMM"
+    ))
+    # Multi-module projects
+    swift_multimodule_project: str = field(default_factory=lambda: os.environ.get(
+        "BENCH_SWIFT_MULTIMODULE_PROJECT", "BenchmarkAppSwiftMulti.xcodeproj"
+    ))
+    swift_multimodule_scheme: str = field(default_factory=lambda: os.environ.get(
+        "BENCH_SWIFT_MULTIMODULE_SCHEME", "BenchmarkAppSwiftMulti"
+    ))
+    kmm_multimodule_project: str = field(default_factory=lambda: os.environ.get(
+        "BENCH_KMM_MULTIMODULE_PROJECT", "BenchmarkAppKMMMultiModule.xcodeproj"
+    ))
+    kmm_multimodule_scheme: str = field(default_factory=lambda: os.environ.get(
+        "BENCH_KMM_MULTIMODULE_SCHEME", "BenchmarkAppKMMMultiModule"
     ))
     swift_module_target: str = field(default_factory=lambda: os.environ.get(
         "BENCH_SWIFT_MODULE_TARGET", "SharedSwift"
@@ -52,7 +72,7 @@ class BenchConfig:
         "BENCH_NUM_TRIALS", "3"
     )))
     warmup_runs: int = field(default_factory=lambda: int(os.environ.get(
-        "BENCH_WARMUP_RUNS", "1"
+        "BENCH_WARMUP_RUNS", "0"
     )))
     
     # Output paths
@@ -67,8 +87,12 @@ class BenchConfig:
     kotlin_toggle_file: str = field(default_factory=lambda: os.environ.get(
         "BENCH_KOTLIN_TOGGLE_FILE", "project/kmp/shared/src/commonMain/kotlin/com/example/shared/BenchToggle.kt"
     ))
-    ios_app_toggle_file: str = field(default_factory=lambda: os.environ.get(
-        "BENCH_IOS_APP_TOGGLE_FILE", "project/App/Sources/BenchToggle.swift"
+    # App toggle files for Swift and KMM apps (separate directories)
+    swift_app_toggle_file: str = field(default_factory=lambda: os.environ.get(
+        "BENCH_SWIFT_APP_TOGGLE_FILE", "project/AppSwift/Sources/BenchToggle.swift"
+    ))
+    kmm_app_toggle_file: str = field(default_factory=lambda: os.environ.get(
+        "BENCH_KMM_APP_TOGGLE_FILE", "project/AppKMM/Sources/BenchToggle.swift"
     ))
     
     # Multi-module toggle files (leaf module changes)
@@ -103,24 +127,27 @@ class BenchConfig:
         """Create config from environment variables."""
         return cls()
     
-    def detect_workspace(self, repo_root: Path) -> Optional[str]:
-        """Auto-detect Xcode workspace if not configured."""
-        if self.workspace:
-            return self.workspace
-        
-        project_dir = repo_root / self.project_dir
-        
-        # Look for .xcworkspace files in project/ (return path relative to project_dir)
-        workspaces = list(project_dir.glob("*.xcworkspace"))
-        if workspaces:
-            return workspaces[0].name
-        
-        # Look for .xcodeproj files in project/
-        projects = list(project_dir.glob("*.xcodeproj"))
-        if projects:
-            return projects[0].name
-        
-        return None
+    def get_project_for_scenario(self, scenario_type: str) -> str:
+        """Get the appropriate Xcode project for a scenario type."""
+        if scenario_type == "swift_multimodule":
+            return self.swift_multimodule_project
+        elif scenario_type == "swift":
+            return self.swift_project
+        elif scenario_type in ("kmm_multimodule_separate", "kmm_multimodule_umbrella"):
+            return self.kmm_multimodule_project
+        else:
+            return self.kmm_project
+    
+    def get_scheme_for_scenario(self, scenario_type: str) -> str:
+        """Get the appropriate Xcode scheme for a scenario type."""
+        if scenario_type == "swift_multimodule":
+            return self.swift_multimodule_scheme
+        elif scenario_type == "swift":
+            return self.swift_scheme
+        elif scenario_type in ("kmm_multimodule_separate", "kmm_multimodule_umbrella"):
+            return self.kmm_multimodule_scheme
+        else:
+            return self.kmm_scheme
     
     def detect_toggle_files(self, repo_root: Path) -> None:
         """Auto-detect toggle files if not configured."""
@@ -151,22 +178,22 @@ class BenchConfig:
 
 # Scenario definitions - Clean and Incremental for both iOS and KMM
 # Naming convention:
-#   s1, s2, s3 = Swift scenarios
-#   k1, k2, k3 = Kotlin/KMM scenarios (matching numbers are comparable)
+#   swift_* = Swift scenarios
+#   kmm_* = Kotlin/KMM scenarios (matching types are comparable)
 #   _opt suffix = optimized (uses kotlin.incremental.native=true + fast LLVM)
 SCENARIOS = {
     # ==========================================================================
     # CLEAN BUILDS (from scratch, no cache)
     # ==========================================================================
     
-    "s1": {
+    "swift_clean": {
         "name": "iOS Clean Build",
         "description": "[CLEAN] Delete DerivedData → build Swift module + app from scratch",
         "type": "swift",
         "clean": True,
         "toggle": None,
     },
-    "k1": {
+    "kmm_clean": {
         "name": "KMM Clean Build",
         "description": "[CLEAN] Gradle clean + delete DerivedData → build Kotlin framework + app from scratch",
         "type": "kmm",
@@ -179,14 +206,14 @@ SCENARIOS = {
     # INCREMENTAL BUILDS - Single Module
     # ==========================================================================
     
-    "s2": {
+    "swift_incremental": {
         "name": "iOS Incremental (Single Module)",
         "description": "[INCREMENTAL] Change Swift module code → rebuild module + app",
         "type": "swift",
         "clean": False,
         "toggle": "swift_internal",
     },
-    "k2": {
+    "kmm_incremental": {
         "name": "KMM Incremental (Default)",
         "description": "[INCREMENTAL] Change Kotlin code → rebuild framework (default settings)",
         "type": "kmm",
@@ -195,7 +222,7 @@ SCENARIOS = {
         "use_xcframework": False,
         "native_incremental": False,  # Baseline: without kotlin.incremental.native
     },
-    "k2_opt": {
+    "kmm_incremental_opt": {
         "name": "KMM Incremental (Optimized)",
         "description": "[INCREMENTAL] Change Kotlin code → rebuild framework (with all optimizations: incremental + fast LLVM)",
         "type": "kmm",
@@ -207,32 +234,92 @@ SCENARIOS = {
     },
     
     # ==========================================================================
+    # PUBLIC API CHANGE SCENARIOS
+    # Tests the impact of changing public API (forces downstream recompilation)
+    # ==========================================================================
+    
+    "swift_incremental_public": {
+        "name": "iOS Incremental (Public API Change)",
+        "description": "[INCREMENTAL] Change Swift public API → downstream recompile",
+        "type": "swift",
+        "clean": False,
+        "toggle": "swift_public",
+    },
+    "kmm_incremental_public": {
+        "name": "KMM Incremental (Public API Change)",
+        "description": "[INCREMENTAL] Change Kotlin public API → full downstream recompile",
+        "type": "kmm",
+        "clean": False,
+        "toggle": "kotlin_public",
+        "use_xcframework": False,
+        "native_incremental": True,
+    },
+    
+    # ==========================================================================
+    # COLD GRADLE DAEMON SCENARIO
+    # Tests build time when Gradle daemon is not warmed up (common in CI)
+    # ==========================================================================
+    
+    "kmm_clean_cold": {
+        "name": "KMM Clean Build (Cold Daemon)",
+        "description": "[CLEAN] Cold Gradle daemon start → build framework from scratch",
+        "type": "kmm",
+        "clean": True,
+        "toggle": None,
+        "use_xcframework": False,
+        "cold_daemon": True,
+    },
+    
+    # ==========================================================================
+    # RELEASE BUILD SCENARIOS
+    # Tests release build times (more optimization, longer link times)
+    # ==========================================================================
+    
+    "swift_clean_release": {
+        "name": "iOS Clean Build (Release)",
+        "description": "[CLEAN] Release mode Swift build",
+        "type": "swift",
+        "clean": True,
+        "toggle": None,
+        "release": True,
+    },
+    "kmm_clean_release": {
+        "name": "KMM Clean Build (Release)",
+        "description": "[CLEAN] Release mode framework build",
+        "type": "kmm",
+        "clean": True,
+        "toggle": None,
+        "use_xcframework": False,
+        "release": True,
+    },
+    
+    # ==========================================================================
     # INCREMENTAL BUILDS - Multi-Module Cascade
     # Tests overhead of cascading rebuilds: ModuleA → ModuleB → ModuleC
     # Changing the leaf (ModuleC) triggers rebuild of entire chain
     # ==========================================================================
     
-    "s3": {
+    "swift_multimodule": {
         "name": "iOS Incremental (3-Module Cascade)",
         "description": "[INCREMENTAL] Change leaf module → cascade rebuild → app",
         "type": "swift_multimodule",
         "clean": False,
-        "toggle": "modulec_swift_internal",
+        "toggle": "modulec_swift_public",
     },
-    "k3": {
+    "kmm_multimodule": {
         "name": "KMM Incremental 3-Module (Default)",
         "description": "[INCREMENTAL] Change leaf module → cascade rebuild (default settings)",
         "type": "kmm_multimodule_separate",
         "clean": False,
-        "toggle": "modulec_kotlin_internal",
+        "toggle": "modulec_kotlin_public",
         "native_incremental": False,
     },
-    "k3_opt": {
+    "kmm_multimodule_opt": {
         "name": "KMM Incremental 3-Module (Optimized)",
         "description": "[INCREMENTAL] Change leaf module → cascade rebuild (with all optimizations: incremental + fast LLVM)",
         "type": "kmm_multimodule_separate",
         "clean": False,
-        "toggle": "modulec_kotlin_internal",
+        "toggle": "modulec_kotlin_public",
         "native_incremental": True,
         "fast_llvm": True,
     },
@@ -243,18 +330,18 @@ def get_scenarios(filter_list: Optional[List[str]] = None) -> dict:
     """Get scenarios, optionally filtered.
     
     Scenario IDs use the format:
-      s1, s2, s3 = Swift scenarios
-      k1, k2, k3 = Kotlin/KMM scenarios
+      swift_* = Swift scenarios
+      kmm_* = Kotlin/KMM scenarios
       _opt suffix = optimized (uses kotlin.incremental.native=true + fast LLVM)
     
-    Matching numbers are comparable (e.g., s1 vs k1 = clean builds).
+    Matching types are comparable (e.g., swift_clean vs kmm_clean = clean builds).
     """
     if not filter_list:
         return SCENARIOS
     
     filtered = {}
     for key in filter_list:
-        # Scenario IDs are lowercase (s1, k1, k2_opt, etc.)
+        # Scenario IDs are lowercase (swift_clean, kmm_clean, kmm_incremental_opt, etc.)
         key_lower = key.lower()
         if key_lower in SCENARIOS:
             filtered[key_lower] = SCENARIOS[key_lower]

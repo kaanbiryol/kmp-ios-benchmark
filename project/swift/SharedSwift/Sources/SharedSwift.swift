@@ -3,7 +3,7 @@ import Foundation
 /// SharedSwift module - A Swift framework used by the iOS app
 /// This represents the "Swift-only" modular setup for benchmarking.
 
-public struct SharedSwiftModule {
+public final class SharedSwiftModule {
     public static let version = "1.0.0"
     
     public init() {}

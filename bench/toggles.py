@@ -43,7 +43,8 @@ class ToggleManager:
         self,
         toggle_type: ToggleType,
         file_path: str,
-        to_state: str = "B"
+        to_state: str = "B",
+        replacements: Optional[dict[str, str]] = None
     ) -> bool:
         """
         Apply a toggle to switch code between state A and state B.
@@ -52,6 +53,7 @@ class ToggleManager:
             toggle_type: Type of toggle to apply
             file_path: Path to the file containing the toggle
             to_state: Target state ("A" or "B")
+            replacements: Optional placeholder replacements for active lines
         
         Returns:
             True if toggle was applied successfully
@@ -69,7 +71,7 @@ class ToggleManager:
             self._original_states[file_path] = content
         
         # Apply the appropriate toggle based on type
-        new_content = self._apply_marker_toggle(content, toggle_type.value, to_state)
+        new_content = self._apply_marker_toggle(content, toggle_type.value, to_state, replacements)
         
         if new_content != content:
             full_path.write_text(new_content)
@@ -77,7 +79,13 @@ class ToggleManager:
         
         return False
     
-    def _apply_marker_toggle(self, content: str, toggle_name: str, to_state: str) -> str:
+    def _apply_marker_toggle(
+        self,
+        content: str,
+        toggle_name: str,
+        to_state: str,
+        replacements: Optional[dict[str, str]] = None
+    ) -> str:
         """
         Apply toggle using marker comments.
         
@@ -124,10 +132,26 @@ class ToggleManager:
                 new_a = self._comment_code(state_a_lines, keep_marker=True)
                 new_b = self._uncomment_code(state_b_lines)
             
+            if to_state == "B" and replacements:
+                new_b = self._replace_placeholders(new_b, replacements)
+            
             new_middle = '\n'.join(new_a + new_b) + '\n'
             return start + new_middle + end
         
         return re.sub(pattern, replacer, content, flags=re.DOTALL)
+    
+    def _replace_placeholders(self, lines: list[str], replacements: dict[str, str]) -> list[str]:
+        """Replace placeholders in active (uncommented) lines."""
+        result = []
+        for line in lines:
+            if line.strip().startswith("//"):
+                result.append(line)
+                continue
+            updated = line
+            for token, value in replacements.items():
+                updated = updated.replace(token, value)
+            result.append(updated)
+        return result
     
     def _comment_code(self, lines: list[str], keep_marker: bool = False) -> list[str]:
         """Comment out code lines."""
@@ -209,7 +233,7 @@ def create_swift_toggle_template() -> str:
 // BENCH_STATE_A
 private let benchInternalConstant = 42
 // BENCH_STATE_B
-// private let benchInternalConstant = 43
+// private let benchInternalConstant = __BENCH_TIMESTAMP__
 // BENCH_TOGGLE_END:swift_internal
 
 // BENCH_TOGGLE_START:swift_public
@@ -218,8 +242,11 @@ public func benchPublicFunction() -> Int {
     return benchInternalConstant
 }
 // BENCH_STATE_B
-// public func benchPublicFunction() -> String {
-//     return String(benchInternalConstant)
+// public func benchPublicFunction() -> Int {
+//     return benchInternalConstant
+// }
+// public func benchPublicFunctionV2(extra: String = "__BENCH_TIMESTAMP__") -> Int {
+//     return benchInternalConstant + extra.count
 // }
 // BENCH_TOGGLE_END:swift_public
 
@@ -246,7 +273,7 @@ def create_kotlin_toggle_template() -> str:
 // BENCH_STATE_A
 private const val benchInternalConstant = 42
 // BENCH_STATE_B
-// private const val benchInternalConstant = 43
+// private const val benchInternalConstant = __BENCH_TIMESTAMP__
 // BENCH_TOGGLE_END:kotlin_internal
 
 // BENCH_TOGGLE_START:kotlin_public
@@ -255,8 +282,11 @@ fun benchPublicFunction(): Int {
     return benchInternalConstant
 }
 // BENCH_STATE_B
-// fun benchPublicFunction(): String {
-//     return benchInternalConstant.toString()
+// fun benchPublicFunction(): Int {
+//     return benchInternalConstant
+// }
+// fun benchPublicFunctionV2(extra: String = "__BENCH_TIMESTAMP__"): Int {
+//     return benchInternalConstant + extra.length
 // }
 // BENCH_TOGGLE_END:kotlin_public
 
@@ -278,7 +308,7 @@ def create_ios_app_toggle_template() -> str:
 // BENCH_STATE_A
 private let appBenchConstant = "version_a"
 // BENCH_STATE_B
-// private let appBenchConstant = "version_b"
+// private let appBenchConstant = "version_b___BENCH_TIMESTAMP__"
 // BENCH_TOGGLE_END:ios_app
 
 struct AppBenchToggle {

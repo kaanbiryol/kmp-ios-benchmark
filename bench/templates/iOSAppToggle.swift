@@ -15,7 +15,7 @@ import Foundation
 // BENCH_STATE_A
 private let appBenchConstant = "version_a"
 // BENCH_STATE_B
-// private let appBenchConstant = "version_b"
+// private let appBenchConstant = "__BENCH_TIMESTAMP__"
 // BENCH_TOGGLE_END:ios_app
 
 // ============================================================================
