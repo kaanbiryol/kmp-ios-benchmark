@@ -14,7 +14,7 @@ package com.example.shared
 // BENCH_STATE_A
 private const val benchInternalConstant = 42
 // BENCH_STATE_B
-// private const val benchInternalConstant = 43
+// private const val benchInternalConstant = __BENCH_TIMESTAMP__
 // BENCH_TOGGLE_END:kotlin_internal
 
 // ============================================================================
@@ -31,7 +31,7 @@ fun benchPublicFunction(): Int {
 // fun benchPublicFunction(): Int {
 //     return benchInternalConstant
 // }
-// fun benchPublicFunctionV2(extra: String = ""): Int {
+// fun benchPublicFunctionV2(extra: String = "__BENCH_TIMESTAMP__"): Int {
 //     return benchInternalConstant + extra.length
 // }
 // BENCH_TOGGLE_END:kotlin_public
