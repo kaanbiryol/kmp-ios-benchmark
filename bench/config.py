@@ -180,7 +180,6 @@ class BenchConfig:
 # Naming convention:
 #   swift_* = Swift scenarios
 #   kmm_* = Kotlin/KMM scenarios (matching types are comparable)
-#   _opt suffix = optimized (uses kotlin.incremental.native=true + fast LLVM)
 SCENARIOS = {
     # ==========================================================================
     # CLEAN BUILDS (from scratch, no cache)
@@ -215,23 +214,13 @@ SCENARIOS = {
         "toggle": "swift_internal",
     },
     "kmm_incremental": {
-        "name": "KMM Incremental (Default)",
+        "name": "KMM Incremental (Single Module)",
         "description": "[INCREMENTAL] Change Kotlin code → rebuild framework (default settings)",
         "type": "kmm",
         "clean": False,
         "toggle": "kotlin_internal",
         "use_xcframework": False,
         "native_incremental": False,  # Baseline: without kotlin.incremental.native
-    },
-    "kmm_incremental_opt": {
-        "name": "KMM Incremental (Optimized)",
-        "description": "[INCREMENTAL] Change Kotlin code → rebuild framework (with all optimizations: incremental + fast LLVM)",
-        "type": "kmm",
-        "clean": False,
-        "toggle": "kotlin_internal",
-        "use_xcframework": False,
-        "native_incremental": True,
-        "fast_llvm": True,
     },
     
     # ==========================================================================
@@ -310,63 +299,11 @@ SCENARIOS = {
         "toggle": "modulec_swift_public",
     },
     "kmm_multimodule": {
-        "name": "KMM Incremental 3-Module (Default)",
+        "name": "KMM Incremental (3-Module Cascade)",
         "description": "[INCREMENTAL] Change leaf module → cascade rebuild (default settings)",
         "type": "kmm_multimodule_separate",
         "clean": False,
         "toggle": "modulec_kotlin_public",
-        "native_incremental": False,
-    },
-    "kmm_multimodule_opt": {
-        "name": "KMM Incremental 3-Module (Optimized)",
-        "description": "[INCREMENTAL] Change leaf module → cascade rebuild (with all optimizations: incremental + fast LLVM)",
-        "type": "kmm_multimodule_separate",
-        "clean": False,
-        "toggle": "modulec_kotlin_public",
-        "native_incremental": True,
-        "fast_llvm": True,
-    },
-
-    # ==========================================================================
-    # INTERNAL CHANGE SCENARIOS - Multi-Module (No ABI Breakage)
-    # Tests internal changes in leaf module - should NOT cascade to upstream modules
-    # Compares apples-to-apples with single-module internal change scenarios
-    # ==========================================================================
-
-    "swift_multimodule_internal": {
-        "name": "iOS Incremental (3-Module Internal)",
-        "description": "[INCREMENTAL] Change leaf module internal → test minimal rebuild",
-        "type": "swift_multimodule",
-        "clean": False,
-        "toggle": "modulec_swift_internal",
-    },
-    "kmm_multimodule_internal": {
-        "name": "KMM Incremental 3-Module (Internal)",
-        "description": "[INCREMENTAL] Change leaf module internal → test if cascade avoided",
-        "type": "kmm_multimodule_separate",
-        "clean": False,
-        "toggle": "modulec_kotlin_internal",
-        "native_incremental": False,
-    },
-
-    # ==========================================================================
-    # FULL CASCADE SCENARIOS - Multi-Module (CoreValue Change)
-    # Tests true cascade: change CoreValue in C → B rebuilds → A rebuilds
-    # ==========================================================================
-
-    "swift_multimodule_cascade": {
-        "name": "iOS Incremental (3-Module Full Cascade)",
-        "description": "[INCREMENTAL] Change CoreValue in C → forces B and A to rebuild",
-        "type": "swift_multimodule",
-        "clean": False,
-        "toggle": "modulec_swift_cascade",
-    },
-    "kmm_multimodule_cascade": {
-        "name": "KMM Incremental 3-Module (Full Cascade)",
-        "description": "[INCREMENTAL] Change CoreValue in C → forces B and A to rebuild",
-        "type": "kmm_multimodule_separate",
-        "clean": False,
-        "toggle": "modulec_kotlin_cascade",
         "native_incremental": False,
     },
 }
@@ -374,12 +311,11 @@ SCENARIOS = {
 
 def get_scenarios(filter_list: Optional[List[str]] = None) -> dict:
     """Get scenarios, optionally filtered.
-    
+
     Scenario IDs use the format:
       swift_* = Swift scenarios
       kmm_* = Kotlin/KMM scenarios
-      _opt suffix = optimized (uses kotlin.incremental.native=true + fast LLVM)
-    
+
     Matching types are comparable (e.g., swift_clean vs kmm_clean = clean builds).
     """
     if not filter_list:

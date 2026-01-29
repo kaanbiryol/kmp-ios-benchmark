@@ -37,24 +37,29 @@ python3 bench/run_bench.py --list
 
 | ID | Name | Type | Description |
 |----|------|------|-------------|
-| S1 | iOS Clean Build | swift | Clean build of Swift-only pipeline |
-| S2 | KMM Clean Build | kmm | Gradle clean + iOS clean build |
-| S3 | iOS Incremental (Single Module) | swift | Swift module internal change |
-| S4 | KMM Incremental (Single Module) | kmm | Kotlin internal change → rebuild framework → app |
-| S10 | iOS Incremental (3-Module Cascade) | swift_multimodule | Change leaf module → cascade rebuild |
-| S11 | KMM Incremental (3-Module Cascade) | kmm_multimodule | Change leaf module → cascade rebuild |
+| swift_clean | iOS Clean Build | swift | Clean build of Swift-only pipeline |
+| kmm_clean | KMM Clean Build | kmm | Gradle clean + iOS clean build |
+| kmm_clean_cold | KMM Clean Build (Cold Daemon) | kmm | Cold Gradle daemon start → build from scratch |
+| swift_incremental | iOS Incremental (Single Module) | swift | Swift module internal change |
+| kmm_incremental | KMM Incremental (Single Module) | kmm | Kotlin internal change → rebuild framework → app |
+| swift_incremental_public | iOS Incremental (Public API) | swift | Swift public API change → downstream recompile |
+| kmm_incremental_public | KMM Incremental (Public API) | kmm | Kotlin public API change → full downstream recompile |
+| swift_multimodule | iOS Incremental (3-Module Cascade) | swift_multimodule | Change leaf module → cascade rebuild |
+| kmm_multimodule | KMM Incremental (3-Module Cascade) | kmm_multimodule | Change leaf module → cascade rebuild |
+| swift_clean_release | iOS Clean Build (Release) | swift | Release mode Swift build |
+| kmm_clean_release | KMM Clean Build (Release) | kmm | Release mode framework build |
 
 ### Scenario Filters
 
 You can use these filters with `--scenarios`:
 
-- `swift` - Single-module Swift scenarios (S1, S3)
-- `kmm` - Single-module KMM scenarios (S2, S4)
-- `swift_all` - All Swift scenarios including multi-module (S1, S3, S10)
-- `kmm_all` - All KMM scenarios including multi-module (S2, S4, S11)
-- `clean` - All clean build scenarios (S1, S2)
-- `incremental` - All incremental build scenarios (S3, S4, S10, S11)
-- `multimodule` - All multi-module scenarios (S10, S11)
+- `swift` - Single-module Swift scenarios
+- `kmm` - Single-module KMM scenarios
+- `swift_all` - All Swift scenarios including multi-module
+- `kmm_all` - All KMM scenarios including multi-module
+- `clean` - All clean build scenarios
+- `incremental` - All incremental build scenarios
+- `multimodule` - All multi-module scenarios
 
 ## Project Structure
 
