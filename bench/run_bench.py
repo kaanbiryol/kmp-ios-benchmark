@@ -20,7 +20,6 @@ import shutil
 import subprocess
 import sys
 import time
-import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
@@ -279,15 +278,6 @@ class BenchmarkRunner:
         ]
         for path in project_intermediates:
             self._remove_dir(path)
-    
-    def _create_isolated_gradle_env(self) -> Tuple[Dict[str, str], List[tempfile.TemporaryDirectory]]:
-        """Create isolated Gradle/Kotlin cache directories for cold runs."""
-        gradle_home = tempfile.TemporaryDirectory(prefix="bench-gradle-home-")
-        konan_home = tempfile.TemporaryDirectory(prefix="bench-konan-data-")
-        env = os.environ.copy()
-        env["GRADLE_USER_HOME"] = gradle_home.name
-        env["KONAN_DATA_DIR"] = konan_home.name
-        return env, [gradle_home, konan_home]
     
     def _gradle_clean_args(self) -> List[str]:
         """Gradle flags for clean runs (no cache reuse)."""
@@ -772,97 +762,89 @@ class BenchmarkRunner:
             is_kmm_scenario = scenario["type"].startswith("kmm")
             gradle_env: Optional[Dict[str, str]] = None
             gradle_args: List[str] = []
-            gradle_temp_dirs: List[tempfile.TemporaryDirectory] = []
-            
+
             if is_kmm_scenario:
                 if scenario.get("clean"):
-                    gradle_env, gradle_temp_dirs = self._create_isolated_gradle_env()
-                    print("    Using isolated Gradle/Kotlin cache dirs for true cold start")
-                if scenario.get("clean"):
                     gradle_args = self._gradle_clean_args()
-            
+
+            # Kill Gradle daemon if cold_daemon is set
+            if scenario.get("cold_daemon") and is_kmm_scenario:
+                print("    Stopping Gradle daemon (cold start)...", end=" ", flush=True)
+                self.kill_gradle_daemon(env=gradle_env)
+                print("done")
+
+            # Prepare the build state
+            if scenario.get("clean"):
+                print("    Cleaning iOS build caches...", end=" ", flush=True)
+                self.clean_ios_build_artifacts()
+                print("done")
+
+                kmm_types = ("kmm", "kmm_packaging", "kmm_multimodule_umbrella", "kmm_multimodule_separate")
+                if scenario["type"] in kmm_types and not scenario.get("skip_gradle"):
+                    print("    Cleaning Gradle...", end=" ", flush=True)
+                    success, clean_time, _ = self.clean_gradle(extra_args=gradle_args, env=gradle_env)
+                    print(f"done ({clean_time:.1f}s)")
+
+                    frameworks_dir = Path(self.config.kmm_framework_output_path)
+                    if frameworks_dir.exists():
+                        self._remove_dir(frameworks_dir)
+
+            # Apply toggle if needed (for incremental builds)
+            if scenario.get("toggle") and not scenario.get("clean"):
+                # IMPORTANT: We must build state A first, THEN apply toggle to state B
+                # This ensures the build cache has state A, and we measure the A→B transition
+                print("    Building base state (A) first...")
+                self._build_base_state(scenario)
+
+                # Apply the toggle to change from A to B
+                timestamp_value = self._next_toggle_value()
+                print(f"    Applying toggle: {scenario['toggle']}...", end=" ", flush=True)
+                success = self.apply_toggle(scenario["toggle"], timestamp_value=timestamp_value)
+                if success:
+                    print("done")
+                else:
+                    print("WARNING: toggle may not have changed the file!")
+
+            # Run the actual build
+            timestamp = datetime.now().isoformat()
+            trial = TrialMetrics(
+                trial_number=trial_num,
+                scenario_id=scenario_id,
+                timestamp=timestamp,
+            )
+
+            log_prefix = f"{scenario_id}_{'warmup' if is_warmup else f'trial{trial_num}'}"
+
             try:
-                # Kill Gradle daemon if cold_daemon is set
-                if scenario.get("cold_daemon") and is_kmm_scenario:
-                    print("    Stopping Gradle daemon (cold start)...", end=" ", flush=True)
-                    self.kill_gradle_daemon(env=gradle_env)
-                    print("done")
-                
-                # Prepare the build state
-                if scenario.get("clean"):
-                    print("    Cleaning iOS build caches...", end=" ", flush=True)
-                    self.clean_ios_build_artifacts()
-                    print("done")
-                    
-                    kmm_types = ("kmm", "kmm_packaging", "kmm_multimodule_umbrella", "kmm_multimodule_separate")
-                    if scenario["type"] in kmm_types and not scenario.get("skip_gradle"):
-                        print("    Cleaning Gradle...", end=" ", flush=True)
-                        success, clean_time, _ = self.clean_gradle(extra_args=gradle_args, env=gradle_env)
-                        print(f"done ({clean_time:.1f}s)")
-                        
-                        frameworks_dir = Path(self.config.kmm_framework_output_path)
-                        if frameworks_dir.exists():
-                            self._remove_dir(frameworks_dir)
-                
-                # Apply toggle if needed (for incremental builds)
-                if scenario.get("toggle") and not scenario.get("clean"):
-                    # IMPORTANT: We must build state A first, THEN apply toggle to state B
-                    # This ensures the build cache has state A, and we measure the A→B transition
-                    print("    Building base state (A) first...")
-                    self._build_base_state(scenario)
-                    
-                    # Apply the toggle to change from A to B
-                    timestamp_value = self._next_toggle_value()
-                    print(f"    Applying toggle: {scenario['toggle']}...", end=" ", flush=True)
-                    success = self.apply_toggle(scenario["toggle"], timestamp_value=timestamp_value)
-                    if success:
-                        print("done")
-                    else:
-                        print("WARNING: toggle may not have changed the file!")
-                
-                # Run the actual build
-                timestamp = datetime.now().isoformat()
-                trial = TrialMetrics(
-                    trial_number=trial_num,
-                    scenario_id=scenario_id,
-                    timestamp=timestamp,
-                )
-                
-                log_prefix = f"{scenario_id}_{'warmup' if is_warmup else f'trial{trial_num}'}"
-                
-                try:
-                    if scenario["type"] == "swift":
-                        trial = self._run_swift_build(trial, log_prefix, scenario)
-                    elif scenario["type"] == "swift_multimodule":
-                        trial = self._run_swift_build(trial, log_prefix, scenario)  # Same as swift - Xcode handles deps
-                    elif scenario["type"] == "kmm":
-                        trial = self._run_kmm_build(trial, log_prefix, scenario, gradle_env=gradle_env, gradle_args=gradle_args)
-                    elif scenario["type"] == "kmm_packaging":
-                        trial = self._run_kmm_packaging(trial, log_prefix, gradle_env=gradle_env, gradle_args=gradle_args)
-                    elif scenario["type"] == "kmm_multimodule_umbrella":
-                        trial = self._run_kmm_multimodule_umbrella(trial, log_prefix, gradle_env=gradle_env, gradle_args=gradle_args)
-                    elif scenario["type"] == "kmm_multimodule_separate":
-                        trial = self._run_kmm_multimodule_separate(trial, log_prefix, gradle_env=gradle_env, gradle_args=gradle_args)
-                    
-                    status = "SUCCESS" if trial.success else "FAILED"
-                    print(f"    Result: {status} in {trial.total_wall_time_seconds:.2f}s")
-                    
-                except Exception as e:
-                    trial.success = False
-                    trial.error_message = str(e)
-                    print(f"    Error: {e}")
-                
-                # Restore toggle state after each run
-                if scenario.get("toggle"):
-                    self.toggle_manager.restore_all()
-                
-                # Only record non-warmup trials
-                if not is_warmup:
-                    trials.append(trial)
-            finally:
-                for temp_dir in gradle_temp_dirs:
-                    temp_dir.cleanup()
-        
+                if scenario["type"] == "swift":
+                    trial = self._run_swift_build(trial, log_prefix, scenario)
+                elif scenario["type"] == "swift_multimodule":
+                    trial = self._run_swift_build(trial, log_prefix, scenario)  # Same as swift - Xcode handles deps
+                elif scenario["type"] == "kmm":
+                    trial = self._run_kmm_build(trial, log_prefix, scenario, gradle_env=gradle_env, gradle_args=gradle_args)
+                elif scenario["type"] == "kmm_packaging":
+                    trial = self._run_kmm_packaging(trial, log_prefix, gradle_env=gradle_env, gradle_args=gradle_args)
+                elif scenario["type"] == "kmm_multimodule_umbrella":
+                    trial = self._run_kmm_multimodule_umbrella(trial, log_prefix, gradle_env=gradle_env, gradle_args=gradle_args)
+                elif scenario["type"] == "kmm_multimodule_separate":
+                    trial = self._run_kmm_multimodule_separate(trial, log_prefix, gradle_env=gradle_env, gradle_args=gradle_args)
+
+                status = "SUCCESS" if trial.success else "FAILED"
+                print(f"    Result: {status} in {trial.total_wall_time_seconds:.2f}s")
+
+            except Exception as e:
+                trial.success = False
+                trial.error_message = str(e)
+                print(f"    Error: {e}")
+
+            # Restore toggle state after each run
+            if scenario.get("toggle"):
+                self.toggle_manager.restore_all()
+
+            # Only record non-warmup trials
+            if not is_warmup:
+                trials.append(trial)
+
         return trials
     
     def _build_base_state(self, scenario: Dict[str, Any]) -> None:
