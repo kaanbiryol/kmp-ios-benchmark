@@ -200,6 +200,7 @@ SCENARIOS = {
         "clean": True,
         "toggle": None,
         "use_xcframework": False,
+        "native_incremental": False,  # Disable incremental for true clean baseline
     },
     
     # ==========================================================================
@@ -268,6 +269,7 @@ SCENARIOS = {
         "toggle": None,
         "use_xcframework": False,
         "cold_daemon": True,
+        "native_incremental": False,  # Disable incremental for true clean baseline
     },
     
     # ==========================================================================
@@ -291,6 +293,7 @@ SCENARIOS = {
         "toggle": None,
         "use_xcframework": False,
         "release": True,
+        "native_incremental": False,  # Disable incremental for true clean baseline
     },
     
     # ==========================================================================

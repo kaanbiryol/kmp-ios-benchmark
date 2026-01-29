@@ -165,7 +165,7 @@ Key insights:
 
 ### Build Process
 
-1. **Swift-only builds**: Uses `xcodebuild` with controlled DerivedData path
+1. **Xcode builds** (Swift-only and KMM app): Uses `xcodebuild` with controlled DerivedData path; code signing is disabled for all benchmark builds to avoid local signing overhead
 2. **KMM builds**: 
    - Runs Gradle task (e.g., `linkDebugFrameworkIosSimulatorArm64`)
    - Copies framework to expected location
