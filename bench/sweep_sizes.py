@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -23,9 +24,9 @@ DEFAULT_SCENARIOS = [
 ]
 
 
-def run(cmd: List[str], repo_root: Path) -> None:
+def run(cmd: List[str], repo_root: Path, env: dict | None = None) -> None:
     print(f"\n$ {' '.join(cmd)}")
-    subprocess.run(cmd, cwd=repo_root, check=True)
+    subprocess.run(cmd, cwd=repo_root, check=True, env=env)
 
 
 def collect_medians(results_path: Path, scenarios: List[str]) -> Dict[str, float]:
@@ -201,9 +202,13 @@ def main() -> int:
             bench_cmd.extend(["--trials", str(args.trials)])
         if args.warmup is not None:
             bench_cmd.extend(["--warmup", str(args.warmup)])
-        run(bench_cmd, repo_root)
+        sweep_results_dir = repo_root / "bench" / "results" / "sweep" / str(size)
+        sweep_results_dir.mkdir(parents=True, exist_ok=True)
+        env = dict(os.environ)
+        env["BENCH_RESULTS_DIR"] = str(sweep_results_dir)
+        run(bench_cmd, repo_root, env=env)
 
-        results_path = repo_root / "bench/results/results.json"
+        results_path = sweep_results_dir / "results.json"
         all_results[size] = collect_medians(results_path, scenarios)
 
     output_path = Path(args.output)
