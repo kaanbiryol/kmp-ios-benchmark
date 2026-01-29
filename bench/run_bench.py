@@ -112,6 +112,7 @@ class BenchmarkRunner:
         print(f"  Git: {self.environment_info.get('git_commit', 'unknown')[:8]}...")
         print(f"  Swift project: {self.config.swift_project}")
         print(f"  KMM project: {self.config.kmm_project}")
+        self.validate_project_parity()
         
         # Detect Gradle tasks and warm up daemon
         if self._has_gradle():
@@ -122,6 +123,38 @@ class BenchmarkRunner:
         Path(self.config.kmm_framework_output_path).mkdir(parents=True, exist_ok=True)
         
         print(f"\nResults will be saved to: {self.results_dir}")
+        return True
+
+    def validate_project_parity(self) -> bool:
+        """Warn if Swift/Kotlin file counts diverge significantly."""
+        swift_roots = [
+            self.repo_root / "project/swift/SharedSwift/Sources",
+            self.repo_root / "project/swift/ModuleASwift/Sources",
+            self.repo_root / "project/swift/ModuleBSwift/Sources",
+            self.repo_root / "project/swift/ModuleCSwift/Sources",
+        ]
+        kotlin_roots = [
+            self.repo_root / "project/kmp/shared/src/commonMain/kotlin",
+            self.repo_root / "project/kmp/moduleA/src/commonMain/kotlin",
+            self.repo_root / "project/kmp/moduleB/src/commonMain/kotlin",
+            self.repo_root / "project/kmp/moduleC/src/commonMain/kotlin",
+        ]
+        
+        swift_count = 0
+        for root in swift_roots:
+            if root.exists():
+                swift_count += sum(1 for _ in root.rglob("*.swift"))
+        
+        kotlin_count = 0
+        for root in kotlin_roots:
+            if root.exists():
+                kotlin_count += sum(1 for _ in root.rglob("*.kt"))
+        
+        diff = abs(swift_count - kotlin_count)
+        print(f"  Source file counts: Swift={swift_count}, Kotlin={kotlin_count}")
+        if diff > 5:
+            print(f"  WARNING: File count mismatch exceeds threshold: diff={diff}")
+        
         return True
     
     def _warmup_gradle_daemon(self) -> None:
@@ -322,13 +355,12 @@ class BenchmarkRunner:
             "build",
         ]
         
-        # For release builds, disable code signing (we're just measuring, not distributing)
-        if release:
-            cmd.extend([
-                "CODE_SIGNING_ALLOWED=NO",
-                "CODE_SIGNING_REQUIRED=NO",
-                "CODE_SIGN_IDENTITY=",
-            ])
+        # Disable code signing for all benchmark builds
+        cmd.extend([
+            "CODE_SIGNING_ALLOWED=NO",
+            "CODE_SIGNING_REQUIRED=NO",
+            "CODE_SIGN_IDENTITY=",
+        ])
         
         try:
             result = subprocess.run(

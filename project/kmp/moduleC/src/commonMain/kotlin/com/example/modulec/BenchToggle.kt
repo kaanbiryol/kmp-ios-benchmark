@@ -14,7 +14,7 @@ package com.example.modulec
 // BENCH_STATE_A
 private const val moduleCInternalConstant = 888
 // BENCH_STATE_B
-// private const val moduleCInternalConstant = 101
+// private const val moduleCInternalConstant = __BENCH_TIMESTAMP__
 // BENCH_TOGGLE_END:modulec_kotlin_internal
 
 // ============================================================================
@@ -31,8 +31,8 @@ fun coreBenchToggleValue(): Int {
 // fun coreBenchToggleValue(): Int {
 //     return moduleCInternalConstant
 // }
-// fun coreBenchToggleValueV2(multiplier: Int = 1): Int {
-//     return moduleCInternalConstant * multiplier
+// fun coreBenchToggleValueV2(extra: String = "__BENCH_TIMESTAMP__"): Int {
+//     return moduleCInternalConstant + extra.length
 // }
 // BENCH_TOGGLE_END:modulec_kotlin_public
 

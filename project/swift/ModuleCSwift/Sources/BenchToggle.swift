@@ -12,7 +12,7 @@ import Foundation
 // BENCH_STATE_A
 private let moduleCInternalConstant = 100
 // BENCH_STATE_B
-// private let moduleCInternalConstant = 101
+// private let moduleCInternalConstant = __BENCH_TIMESTAMP__
 // BENCH_TOGGLE_END:modulec_internal
 
 // ============================================================================
@@ -29,8 +29,8 @@ public func coreBenchToggleValue() -> Int {
 // public func coreBenchToggleValue() -> Int {
 //     return moduleCInternalConstant
 // }
-// public func coreBenchToggleValueV2(multiplier: Int = 1) -> Int {
-//     return moduleCInternalConstant * multiplier
+// public func coreBenchToggleValueV2(extra: String = "__BENCH_TIMESTAMP__") -> Int {
+//     return moduleCInternalConstant + extra.count
 // }
 // BENCH_TOGGLE_END:modulec_public
 
