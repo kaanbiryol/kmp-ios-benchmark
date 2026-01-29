@@ -186,24 +186,15 @@ Examples:
             print("  Skipping Xcode setup...")
         else:
             xcode_scripts = [
-                # Add generated files to each Swift module
-                (["ruby", str(script_dir / "xcode" / "add_generated_files.rb"), 
-                  "SharedSwift", "swift/SharedSwift/Sources/Generated"], 
-                 "Add generated files to SharedSwift"),
+                (["ruby", str(script_dir / "xcode" / "create_swift_single_project.rb")],
+                 "Regenerate Swift single-module project"),
             ]
-            
+
             if not args.no_multimodule:
-                xcode_scripts.extend([
-                    (["ruby", str(script_dir / "xcode" / "add_generated_files.rb"),
-                      "ModuleASwift", "swift/ModuleASwift/Sources/Generated"],
-                     "Add generated files to ModuleASwift"),
-                    (["ruby", str(script_dir / "xcode" / "add_generated_files.rb"),
-                      "ModuleBSwift", "swift/ModuleBSwift/Sources/Generated"],
-                     "Add generated files to ModuleBSwift"),
-                    (["ruby", str(script_dir / "xcode" / "add_generated_files.rb"),
-                      "ModuleCSwift", "swift/ModuleCSwift/Sources/Generated"],
-                     "Add generated files to ModuleCSwift"),
-                ])
+                xcode_scripts.append(
+                    (["ruby", str(script_dir / "xcode" / "create_swift_multi_project.rb")],
+                     "Regenerate Swift multi-module project")
+                )
             
             for cmd, desc in xcode_scripts:
                 if args.dry_run:
