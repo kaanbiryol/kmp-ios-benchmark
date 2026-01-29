@@ -23,6 +23,9 @@ class ToggleType(Enum):
     MODULEC_SWIFT_PUBLIC = "modulec_public"
     MODULEC_KOTLIN_INTERNAL = "modulec_kotlin_internal"
     MODULEC_KOTLIN_PUBLIC = "modulec_kotlin_public"
+    # Cascade toggles (change CoreValue to force full A→B→C rebuild)
+    MODULEC_SWIFT_CASCADE = "modulec_cascade"
+    MODULEC_KOTLIN_CASCADE = "modulec_kotlin_cascade"
 
 
 # Marker patterns for toggle regions

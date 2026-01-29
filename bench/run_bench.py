@@ -643,6 +643,9 @@ class BenchmarkRunner:
             # Multi-module toggles (public API changes - FORCES cascade recompile of all dependents)
             "modulec_swift_public": (ToggleType.MODULEC_SWIFT_PUBLIC, self.config.swift_modulec_toggle_file),
             "modulec_kotlin_public": (ToggleType.MODULEC_KOTLIN_PUBLIC, self.config.kotlin_modulec_toggle_file),
+            # Cascade toggles (change CoreValue in ModuleC source to force A→B→C rebuild)
+            "modulec_swift_cascade": (ToggleType.MODULEC_SWIFT_CASCADE, "project/swift/ModuleCSwift/Sources/ModuleCSwift.swift"),
+            "modulec_kotlin_cascade": (ToggleType.MODULEC_KOTLIN_CASCADE, "project/kmp/moduleC/src/commonMain/kotlin/com/example/modulec/ModuleC.kt"),
         }
         
         if toggle_name not in toggle_map:
