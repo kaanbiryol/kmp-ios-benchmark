@@ -326,6 +326,49 @@ SCENARIOS = {
         "native_incremental": True,
         "fast_llvm": True,
     },
+
+    # ==========================================================================
+    # INTERNAL CHANGE SCENARIOS - Multi-Module (No ABI Breakage)
+    # Tests internal changes in leaf module - should NOT cascade to upstream modules
+    # Compares apples-to-apples with single-module internal change scenarios
+    # ==========================================================================
+
+    "swift_multimodule_internal": {
+        "name": "iOS Incremental (3-Module Internal)",
+        "description": "[INCREMENTAL] Change leaf module internal → test minimal rebuild",
+        "type": "swift_multimodule",
+        "clean": False,
+        "toggle": "modulec_swift_internal",
+    },
+    "kmm_multimodule_internal": {
+        "name": "KMM Incremental 3-Module (Internal)",
+        "description": "[INCREMENTAL] Change leaf module internal → test if cascade avoided",
+        "type": "kmm_multimodule_separate",
+        "clean": False,
+        "toggle": "modulec_kotlin_internal",
+        "native_incremental": False,
+    },
+
+    # ==========================================================================
+    # FULL CASCADE SCENARIOS - Multi-Module (CoreValue Change)
+    # Tests true cascade: change CoreValue in C → B rebuilds → A rebuilds
+    # ==========================================================================
+
+    "swift_multimodule_cascade": {
+        "name": "iOS Incremental (3-Module Full Cascade)",
+        "description": "[INCREMENTAL] Change CoreValue in C → forces B and A to rebuild",
+        "type": "swift_multimodule",
+        "clean": False,
+        "toggle": "modulec_swift_cascade",
+    },
+    "kmm_multimodule_cascade": {
+        "name": "KMM Incremental 3-Module (Full Cascade)",
+        "description": "[INCREMENTAL] Change CoreValue in C → forces B and A to rebuild",
+        "type": "kmm_multimodule_separate",
+        "clean": False,
+        "toggle": "modulec_kotlin_cascade",
+        "native_incremental": False,
+    },
 }
 
 
