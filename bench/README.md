@@ -33,6 +33,12 @@ python3 bench/run_bench.py -n 1
 python3 bench/run_bench.py --list
 ```
 
+Full pipeline (generate → xcodeproj → bench) plus size sweep:
+
+```bash
+python3 bench/full_bench.py --run-sweep
+```
+
 ## Scenarios
 
 | ID | Name | Type | Description |
@@ -308,6 +314,15 @@ python3 bench/run_bench.py --scenarios multimodule
 # Specific combination
 python3 bench/run_bench.py --scenarios S1,S3,S10
 ```
+
+### Size Sweep (50/100/200 files)
+
+```bash
+python3 bench/sweep_sizes.py
+```
+
+This will regenerate sources, update Xcode projects, run the incremental scenarios,
+and write a combined report to `bench/results/size_sweep.md`.
 
 ### Custom Trial Count
 

@@ -79,8 +79,8 @@ Examples:
     parser.add_argument(
         "--files", "-f",
         type=int,
-        default=100,
-        help="Number of files to generate per module (default: 100)"
+        default=200,
+        help="Number of files to generate per module (default: 200)"
     )
     parser.add_argument(
         "--multimodule",
@@ -134,6 +134,43 @@ Examples:
         action="store_true",
         help="Skip benchmark step (only generate and setup)"
     )
+
+    # Size sweep options
+    parser.add_argument(
+        "--run-sweep",
+        action="store_true",
+        default=True,
+        help="Run size sweep at the end (default: enabled)"
+    )
+    parser.add_argument(
+        "--no-sweep",
+        action="store_true",
+        help="Disable size sweep"
+    )
+    parser.add_argument(
+        "--sweep-sizes",
+        type=str,
+        default="100,200,400",
+        help="Comma-separated file counts for sweep (default: 100,200,400)"
+    )
+    parser.add_argument(
+        "--sweep-scenarios",
+        type=str,
+        default=None,
+        help="Comma-separated scenario IDs for sweep (default: incremental set)"
+    )
+    parser.add_argument(
+        "--sweep-trials",
+        type=int,
+        default=None,
+        help="Override trials for sweep (defaults to --trials)"
+    )
+    parser.add_argument(
+        "--sweep-warmup",
+        type=int,
+        default=None,
+        help="Override warmup for sweep (defaults to --warmup)"
+    )
     
     # Other options
     parser.add_argument(
@@ -156,6 +193,11 @@ Examples:
     print(f"  Benchmark trials: {args.trials}")
     if args.scenarios:
         print(f"  Scenarios: {args.scenarios}")
+    if args.no_sweep:
+        args.run_sweep = False
+
+    if args.run_sweep:
+        print(f"  Size sweep: {args.sweep_sizes}")
     
     success = True
     
@@ -242,6 +284,33 @@ Examples:
     else:
         print("\n  Skipping benchmarks (--skip-bench)")
     
+    # Step 4: Size sweep (optional)
+    if args.run_sweep:
+        if not check_ruby_xcodeproj():
+            print("\n  ERROR: Ruby 'xcodeproj' gem not installed.")
+            print("  Install with: gem install xcodeproj")
+            print("  Skipping size sweep...")
+            return 0 if success else 1
+
+        sweep_cmd = [
+            sys.executable,
+            str(script_dir / "sweep_sizes.py"),
+            "--sizes",
+            args.sweep_sizes,
+        ]
+
+        if args.sweep_scenarios:
+            sweep_cmd.extend(["--scenarios", args.sweep_scenarios])
+
+        sweep_trials = args.sweep_trials if args.sweep_trials is not None else args.trials
+        sweep_warmup = args.sweep_warmup if args.sweep_warmup is not None else args.warmup
+        sweep_cmd.extend(["--trials", str(sweep_trials), "--warmup", str(sweep_warmup)])
+
+        if args.dry_run:
+            print(f"\n[DRY RUN] Would run: {' '.join(sweep_cmd)}")
+        else:
+            run_command(sweep_cmd, "Step 4: Size Sweep", repo_root)
+
     # Summary
     print("\n" + "="*60)
     print("  Pipeline Complete!")
@@ -252,7 +321,7 @@ Examples:
         if results_file.exists():
             print(f"\n  Results: {results_file}")
             print(f"  View with: cat {results_file}")
-    
+
     return 0 if success else 1
 
 
