@@ -302,7 +302,7 @@ class BenchmarkRunner:
         """Run Gradle clean."""
         start = time.perf_counter()
         extra_args = extra_args or []
-        
+
         try:
             result = subprocess.run(
                 [self.config.gradle_wrapper, "clean", *extra_args],
@@ -317,7 +317,28 @@ class BenchmarkRunner:
         except Exception as e:
             elapsed = time.perf_counter() - start
             return False, elapsed, str(e)
-    
+
+    def clean_between_scenarios(self, scenario_type: str) -> None:
+        """Deep clean all caches before starting a new scenario.
+
+        Ensures each scenario starts from a consistent baseline by clearing:
+        - iOS DerivedData and ModuleCache
+        - Gradle build outputs (for KMM scenarios)
+        - Framework outputs
+        """
+        print("\n  Cleaning caches for fresh scenario start...")
+
+        # Always clean iOS artifacts (DerivedData, ModuleCache, project/build, project/Frameworks)
+        self.clean_ios_build_artifacts()
+
+        # For KMM scenarios, also run Gradle clean
+        if scenario_type.startswith("kmm"):
+            print("    Cleaning Gradle...", end=" ", flush=True)
+            success, clean_time, _ = self.clean_gradle(extra_args=self._gradle_clean_args())
+            print(f"done ({clean_time:.1f}s)")
+
+        print("  Scenario cache clean complete.\n")
+
     def build_xcode(self, log_path: Path, release: bool = False, scenario_type: str = "kmm") -> Tuple[bool, float, XcodeBuildMetrics]:
         """Run xcodebuild and capture metrics.
         
@@ -1276,6 +1297,10 @@ class BenchmarkRunner:
         
         for scenario_id in ordered_ids:
             scenario = scenarios[scenario_id]
+
+            # Clean caches before each scenario to ensure complete isolation
+            self.clean_between_scenarios(scenario["type"])
+
             try:
                 trials = self.run_scenario(scenario_id, scenario)
                 self.all_results[scenario_id] = trials
