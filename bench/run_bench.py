@@ -775,6 +775,9 @@ class BenchmarkRunner:
             
             if is_kmm_scenario:
                 if scenario.get("clean"):
+                    gradle_env, gradle_temp_dirs = self._create_isolated_gradle_env()
+                    print("    Using isolated Gradle/Kotlin cache dirs for true cold start")
+                if scenario.get("clean"):
                     gradle_args = self._gradle_clean_args()
             
             try:

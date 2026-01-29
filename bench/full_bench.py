@@ -79,8 +79,8 @@ Examples:
     parser.add_argument(
         "--files", "-f",
         type=int,
-        default=50,
-        help="Number of files to generate per module (default: 50)"
+        default=100,
+        help="Number of files to generate per module (default: 100)"
     )
     parser.add_argument(
         "--multimodule",
@@ -120,6 +120,11 @@ Examples:
         help="Skip code generation step"
     )
     parser.add_argument(
+        "--skip-clean",
+        action="store_true",
+        help="Skip cleaning generated files before generation"
+    )
+    parser.add_argument(
         "--skip-xcode",
         action="store_true",
         help="Skip Xcode project setup step"
@@ -156,6 +161,19 @@ Examples:
     
     # Step 1: Generate code
     if not args.skip_generate:
+        if not args.skip_clean:
+            clean_cmd = [
+                sys.executable,
+                str(script_dir / "generate_code.py"),
+                "--clean",
+            ]
+
+            if args.dry_run:
+                print(f"\n[DRY RUN] Would run: {' '.join(clean_cmd)}")
+            else:
+                if not run_command(clean_cmd, "Step 0: Clean Generated Files", repo_root):
+                    print("WARNING: Cleanup had issues, continuing...")
+
         generate_cmd = [
             sys.executable,
             str(script_dir / "generate_code.py"),

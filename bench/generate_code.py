@@ -6,6 +6,7 @@ This creates a realistic-sized codebase for build time comparison.
 
 import argparse
 import os
+import shutil
 from pathlib import Path
 
 
@@ -239,6 +240,60 @@ def generate_kotlin_files(output_dir: Path, count: int) -> int:
     return generated
 
 
+def remove_generated_files(output_dir: Path, pattern: str) -> int:
+    """Remove generated files matching a pattern from a directory."""
+    if not output_dir.exists():
+        return 0
+
+    removed = 0
+    for file_path in output_dir.glob(pattern):
+        if file_path.is_file():
+            file_path.unlink()
+            removed += 1
+
+    return removed
+
+
+def clean_swift_output_dir(output_dir: Path) -> None:
+    """Clean generated Swift files without removing non-generated sources."""
+    if not output_dir.exists():
+        return
+
+    if output_dir.name == "Generated":
+        shutil.rmtree(output_dir)
+        print(f"Removed: {output_dir}")
+        return
+
+    removed = remove_generated_files(output_dir, "Generated*.swift")
+    if removed:
+        print(f"Removed: {removed} Swift files from {output_dir}")
+
+    generated_dir = output_dir / "Generated"
+    if generated_dir.exists():
+        shutil.rmtree(generated_dir)
+        print(f"Removed: {generated_dir}")
+
+
+def clean_kotlin_output_dir(output_dir: Path) -> None:
+    """Clean generated Kotlin files without removing non-generated sources."""
+    if not output_dir.exists():
+        return
+
+    if output_dir.name.lower() == "generated":
+        shutil.rmtree(output_dir)
+        print(f"Removed: {output_dir}")
+        return
+
+    removed = remove_generated_files(output_dir, "Generated*.kt")
+    if removed:
+        print(f"Removed: {removed} Kotlin files from {output_dir}")
+
+    generated_dir = output_dir / "generated"
+    if generated_dir.exists():
+        shutil.rmtree(generated_dir)
+        print(f"Removed: {generated_dir}")
+
+
 def generate_kotlin_file_with_package(index: int, package: str) -> str:
     """Generate a Kotlin source file with a specific package."""
     
@@ -402,19 +457,19 @@ def main():
     parser.add_argument(
         "--swift-count", "-s",
         type=int,
-        default=50,
-        help="Number of Swift files to generate (default: 50)"
+        default=100,
+        help="Number of Swift files to generate (default: 100)"
     )
     parser.add_argument(
         "--kotlin-count", "-k",
         type=int,
-        default=50,
-        help="Number of Kotlin files to generate (default: 50)"
+        default=100,
+        help="Number of Kotlin files to generate (default: 100)"
     )
     parser.add_argument(
         "--swift-dir",
         type=str,
-        default="project/swift/SharedSwift/Sources/Generated",
+        default="project/swift/SharedSwift/Sources",
         help="Output directory for Swift files"
     )
     parser.add_argument(
@@ -431,8 +486,8 @@ def main():
     parser.add_argument(
         "--multimodule-count",
         type=int,
-        default=50,
-        help="Number of files per module for multi-module chain (default: 50)"
+        default=100,
+        help="Number of files per module for multi-module chain (default: 100)"
     )
     parser.add_argument(
         "--clean",
@@ -447,14 +502,9 @@ def main():
     kotlin_dir = repo_root / args.kotlin_dir
     
     if args.clean:
-        import shutil
         # Clean single-module generated files
-        if swift_dir.exists():
-            shutil.rmtree(swift_dir)
-            print(f"Removed: {swift_dir}")
-        if kotlin_dir.exists():
-            shutil.rmtree(kotlin_dir)
-            print(f"Removed: {kotlin_dir}")
+        clean_swift_output_dir(swift_dir)
+        clean_kotlin_output_dir(kotlin_dir)
         
         # Clean multi-module generated files
         print("Cleaning multi-module generated files...")
@@ -462,6 +512,18 @@ def main():
         return 0
     
     if args.multimodule:
+        print("Generating shared module source files...")
+        print(f"  Swift directory: {swift_dir}")
+        print(f"  Kotlin directory: {kotlin_dir}")
+        print()
+        
+        swift_count = generate_swift_files(swift_dir, args.swift_count)
+        kotlin_count = generate_kotlin_files(kotlin_dir, args.kotlin_count)
+        
+        print(f"Generated {swift_count} Swift files")
+        print(f"Generated {kotlin_count} Kotlin files")
+        print()
+        
         print(f"Generating multi-module source files ({args.multimodule_count} per module)...")
         results = generate_multimodule_files(repo_root, args.multimodule_count)
         
@@ -473,7 +535,8 @@ def main():
         for module, count in results["kotlin"].items():
             print(f"  {module}: {count} files generated")
         
-        print("\nNote: Re-run the Xcode project generator to pick up new Swift files.")
+        print("\nNote: Re-run the Xcode project generators to pick up new Swift files.")
+        print("      ruby bench/xcode/create_swift_single_project.rb")
         print("      ruby bench/xcode/create_swift_multi_project.rb")
         return 0
     
