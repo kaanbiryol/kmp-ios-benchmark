@@ -24,7 +24,7 @@ python3 bench/run_bench.py --scenarios swift_all
 python3 bench/run_bench.py --scenarios kmm_all
 
 # Run specific scenarios
-python3 bench/run_bench.py --scenarios S1,S2,S10
+python3 bench/run_bench.py --scenarios swift_clean,kmm_clean,swift_multimodule
 
 # Quick test with 1 trial
 python3 bench/run_bench.py -n 1
@@ -33,10 +33,13 @@ python3 bench/run_bench.py -n 1
 python3 bench/run_bench.py --list
 ```
 
-Full pipeline (generate → xcodeproj → bench) plus size sweep:
+Full pipeline (generate → xcodeproj → bench) plus size sweep (default enabled):
 
 ```bash
-python3 bench/full_bench.py --run-sweep
+python3 bench/full_bench.py
+
+# Disable size sweep
+python3 bench/full_bench.py --no-sweep
 ```
 
 ## Scenarios
@@ -48,6 +51,7 @@ python3 bench/full_bench.py --run-sweep
 | kmm_clean_cold | KMM Clean Build (Cold Daemon) | kmm | Cold Gradle daemon start → build from scratch |
 | swift_incremental | iOS Incremental (Single Module) | swift | Swift module internal change |
 | kmm_incremental | KMM Incremental (Single Module) | kmm | Kotlin internal change → rebuild framework → app |
+| kmm_incremental_opt | KMM Incremental (Single Module, Native Incremental) | kmm | Kotlin internal change → rebuild framework with kotlin.incremental.native (experimental) |
 | swift_incremental_public | iOS Incremental (Public API) | swift | Swift public API change → downstream recompile |
 | kmm_incremental_public | KMM Incremental (Public API) | kmm | Kotlin public API change → full downstream recompile |
 | swift_multimodule | iOS Incremental (3-Module Cascade) | swift_multimodule | Change leaf module → cascade rebuild |
@@ -110,19 +114,31 @@ kmp-ios-benchmark/
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BENCH_SWIFT_PROJECT` | `BenchmarkAppSwift.xcodeproj` | Swift-only Xcode project |
-| `BENCH_KMM_PROJECT` | `BenchmarkAppKMM.xcodeproj` | KMM Xcode project |
-| `BENCH_SWIFT_SCHEME` | `BenchmarkAppSwift` | Swift scheme name |
+| `BENCH_SWIFT_PROJECT` | `BenchmarkAppSwiftSingle.xcodeproj` | Swift single-module Xcode project |
+| `BENCH_KMM_PROJECT` | `BenchmarkAppKMM.xcodeproj` | KMM single-module Xcode project |
+| `BENCH_SWIFT_SCHEME` | `BenchmarkAppSwiftSingle` | Swift single-module scheme name |
 | `BENCH_KMM_SCHEME` | `BenchmarkAppKMM` | KMM scheme name |
+| `BENCH_SWIFT_MULTIMODULE_PROJECT` | `BenchmarkAppSwiftMulti.xcodeproj` | Swift multi-module Xcode project |
+| `BENCH_SWIFT_MULTIMODULE_SCHEME` | `BenchmarkAppSwiftMulti` | Swift multi-module scheme name |
+| `BENCH_KMM_MULTIMODULE_PROJECT` | `BenchmarkAppKMMMultiModule.xcodeproj` | KMM multi-module Xcode project |
+| `BENCH_KMM_MULTIMODULE_SCHEME` | `BenchmarkAppKMMMultiModule` | KMM multi-module scheme name |
 | `BENCH_SWIFT_MODULE_TARGET` | `SharedSwift` | Swift module target name |
 | `BENCH_KMM_MODULE` | `:kmp:shared` | Gradle module path |
 | `BENCH_KMM_FRAMEWORK_NAME` | `SharedKit` | KMM framework base name |
 | `BENCH_CONFIGURATION` | `Debug` | Build configuration |
 | `BENCH_DESTINATION` | `platform=iOS Simulator,name=iPhone 16,OS=18.4` | Xcode destination |
 | `BENCH_DERIVED_DATA` | `./.derivedDataBench` | DerivedData path |
+| `BENCH_KMM_OUTPUT_PATH` | `./project/Frameworks` | KMM framework output directory |
 | `BENCH_NUM_TRIALS` | `3` | Number of trials per scenario |
 | `BENCH_WARMUP_RUNS` | `0` | Warmup runs before measuring (set >0 to reduce noise) |
 | `BENCH_RESULTS_DIR` | `./bench/results` | Output directory |
+| `BENCH_SWIFT_TOGGLE_FILE` | `project/swift/SharedSwift/Sources/BenchToggle.swift` | Swift module toggle file |
+| `BENCH_KOTLIN_TOGGLE_FILE` | `project/kmp/shared/src/commonMain/kotlin/com/example/shared/BenchToggle.kt` | Kotlin module toggle file |
+| `BENCH_SWIFT_APP_TOGGLE_FILE` | `project/AppSwift/Sources/BenchToggle.swift` | Swift app toggle file |
+| `BENCH_KMM_APP_TOGGLE_FILE` | `project/AppKMM/Sources/BenchToggle.swift` | KMM app toggle file |
+| `BENCH_SWIFT_MODULEC_TOGGLE_FILE` | `project/swift/ModuleCSwift/Sources/BenchToggle.swift` | Swift ModuleC toggle file |
+| `BENCH_KOTLIN_MODULEC_TOGGLE_FILE` | `project/kmp/moduleC/src/commonMain/kotlin/com/example/modulec/BenchToggle.kt` | Kotlin ModuleC toggle file |
+| `BENCH_GRADLE_WRAPPER` | `./gradlew` | Gradle wrapper path (relative to `project/`) |
 | `BENCH_PROJECT_DIR` | `project` | Directory containing Xcode/Gradle projects |
 
 ### Example Configuration
@@ -151,9 +167,9 @@ bench/results/
 ├── summary.md            # Human-readable summary table
 └── raw/
     └── 20240115_143022/  # Timestamped raw logs
-        ├── S1_trial1_xcode.log
-        ├── S2_trial1_gradle.log
-        ├── S2_trial1_xcode.log
+        ├── swift_clean_trial1_xcode.log
+        ├── kmm_clean_trial1_gradle.log
+        ├── kmm_clean_trial1_xcode.log
         └── ...
 ```
 
@@ -213,7 +229,7 @@ private let benchConstant = 42
 
 ### Multi-Module Cascade
 
-The multi-module scenarios (S10, S11) test dependency cascade rebuilds:
+The multi-module scenarios (`swift_multimodule`, `kmm_multimodule`) test dependency cascade rebuilds:
 
 ```
 ModuleA (top) → depends on → ModuleB → depends on → ModuleC (leaf)
@@ -312,17 +328,23 @@ python3 bench/run_bench.py --scenarios incremental
 python3 bench/run_bench.py --scenarios multimodule
 
 # Specific combination
-python3 bench/run_bench.py --scenarios S1,S3,S10
+python3 bench/run_bench.py --scenarios swift_clean,kmm_incremental_opt,swift_multimodule
 ```
 
-### Size Sweep (50/100/200 files)
+### Size Sweep (100/200/400 files)
 
 ```bash
 python3 bench/sweep_sizes.py
+
+# Custom sweep sizes
+python3 bench/sweep_sizes.py --sizes 50,100,200
 ```
 
 This will regenerate sources, update Xcode projects, run the incremental scenarios,
 and write a combined report to `bench/results/size_sweep.md`.
+
+For full pipeline runs, use `--sweep-sizes` to override sizes (e.g.,
+`python3 bench/full_bench.py --sweep-sizes 50,100,200`).
 
 ### Custom Trial Count
 
@@ -347,7 +369,7 @@ python3 bench/run_bench.py --trials 5
 cat bench/results/summary.md
 
 # Parse JSON for automated checks
-jq '.scenarios.S1.statistics.median' bench/results/results.json
+jq '.scenarios.swift_clean.statistics.median' bench/results/results.json
 ```
 
 ## License
