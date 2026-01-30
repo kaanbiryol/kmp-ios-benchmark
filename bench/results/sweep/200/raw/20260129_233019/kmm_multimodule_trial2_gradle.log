@@ -1,0 +1,24 @@
+Command: ./gradlew :kmp:moduleC:linkDebugFrameworkIosSimulatorArm64 :kmp:moduleB:linkDebugFrameworkIosSimulatorArm64 :kmp:moduleA:linkModuleAKitDebugFrameworkIosSimulatorArm64
+
+Reusing configuration cache.
+> Task :kmp:moduleA:kmpPartiallyResolvedDependenciesChecker
+> Task :kmp:moduleC:kmpPartiallyResolvedDependenciesChecker
+> Task :kmp:moduleB:kmpPartiallyResolvedDependenciesChecker
+> Task :kmp:moduleC:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :kmp:moduleA:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :kmp:moduleB:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :kmp:moduleA:downloadKotlinNativeDistribution UP-TO-DATE
+> Task :kmp:moduleB:downloadKotlinNativeDistribution UP-TO-DATE
+> Task :kmp:moduleC:downloadKotlinNativeDistribution UP-TO-DATE
+> Task :kmp:moduleC:compileKotlinIosSimulatorArm64
+> Task :kmp:moduleB:compileKotlinIosSimulatorArm64
+> Task :kmp:moduleA:compileKotlinIosSimulatorArm64
+> Task :kmp:moduleC:linkDebugFrameworkIosSimulatorArm64
+> Task :kmp:moduleB:linkDebugFrameworkIosSimulatorArm64
+> Task :kmp:moduleA:linkModuleAKitDebugFrameworkIosSimulatorArm64
+
+BUILD SUCCESSFUL in 14s
+12 actionable tasks: 9 executed, 3 up-to-date
+Configuration cache entry reused.
+
+

@@ -1,0 +1,612 @@
+{
+  "environment": {
+    "timestamp": "2026-01-29T23:30:19.891233",
+    "git_commit": "d9955ae6cc052dde6dc45f278f69c48016bad839",
+    "git_branch": "build-benchmark",
+    "xcode_version": "Xcode 26.0.1 Build version 17A400",
+    "macos_version": "26.2",
+    "macos_build": "25C56",
+    "cpu_model": "Apple M4 Pro",
+    "memory_gb": 48.0,
+    "gradle_version": "unknown",
+    "kotlin_version": "unknown"
+  },
+  "config": {
+    "num_trials": 3,
+    "warmup_runs": 0,
+    "swift_project": "BenchmarkAppSwiftSingle.xcodeproj",
+    "kmm_project": "BenchmarkAppKMM.xcodeproj",
+    "configuration": "Debug",
+    "destination": "platform=iOS Simulator,name=iPhone 16,OS=18.4"
+  },
+  "scenarios": {
+    "swift_incremental": {
+      "name": "iOS Incremental (Single Module)",
+      "description": "[INCREMENTAL] Change Swift module code \u2192 rebuild module + app",
+      "type": "swift",
+      "statistics": {
+        "median": 3.194,
+        "min": 3.16,
+        "max": 3.32,
+        "mean": 3.225,
+        "stddev": 0.084
+      },
+      "trials": [
+        {
+          "trial_number": 1,
+          "scenario_id": "swift_incremental",
+          "timestamp": "2026-01-29T23:30:31.111759",
+          "total_wall_time_seconds": 3.3198922090232372,
+          "gradle_time_seconds": null,
+          "xcode_time_seconds": 3.3198922090232372,
+          "framework_copy_time_seconds": null,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 3.3198922090232372,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 3,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 6888147,
+            "ipa_size_bytes": null
+          }
+        },
+        {
+          "trial_number": 2,
+          "scenario_id": "swift_incremental",
+          "timestamp": "2026-01-29T23:30:37.618226",
+          "total_wall_time_seconds": 3.1603047500248067,
+          "gradle_time_seconds": null,
+          "xcode_time_seconds": 3.1603047500248067,
+          "framework_copy_time_seconds": null,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 3.1603047500248067,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 3,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 6888147,
+            "ipa_size_bytes": null
+          }
+        },
+        {
+          "trial_number": 3,
+          "scenario_id": "swift_incremental",
+          "timestamp": "2026-01-29T23:30:44.175033",
+          "total_wall_time_seconds": 3.1935939170070924,
+          "gradle_time_seconds": null,
+          "xcode_time_seconds": 3.1935939170070924,
+          "framework_copy_time_seconds": null,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 3.1935939170070924,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 3,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 6888147,
+            "ipa_size_bytes": null
+          }
+        }
+      ]
+    },
+    "kmm_incremental": {
+      "name": "KMM Incremental (Single Module)",
+      "description": "[INCREMENTAL] Change Kotlin code \u2192 rebuild framework (default settings)",
+      "type": "kmm",
+      "statistics": {
+        "median": 9.322,
+        "min": 9.316,
+        "max": 9.418,
+        "mean": 9.352,
+        "stddev": 0.058
+      },
+      "trials": [
+        {
+          "trial_number": 1,
+          "scenario_id": "kmm_incremental",
+          "timestamp": "2026-01-29T23:31:01.522565",
+          "total_wall_time_seconds": 9.315515416965354,
+          "gradle_time_seconds": 7.165803292009514,
+          "xcode_time_seconds": 1.9968381670187227,
+          "framework_copy_time_seconds": 0.14986037503695115,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 1.9968381670187227,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 2,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 12733700,
+            "ipa_size_bytes": null
+          },
+          "gradle_metrics": {
+            "total_wall_time_seconds": 7.165803292009514,
+            "task_times": {},
+            "tasks_executed": 3,
+            "tasks_up_to_date": 1,
+            "tasks_from_cache": 0,
+            "build_succeeded": true,
+            "kotlin_compile_time_seconds": null,
+            "framework_size_bytes": 38162139
+          }
+        },
+        {
+          "trial_number": 2,
+          "scenario_id": "kmm_incremental",
+          "timestamp": "2026-01-29T23:31:19.259931",
+          "total_wall_time_seconds": 9.322056459030136,
+          "gradle_time_seconds": 7.170072790991981,
+          "xcode_time_seconds": 2.0153131670085713,
+          "framework_copy_time_seconds": 0.13384733302518725,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 2.0153131670085713,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 2,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 12733700,
+            "ipa_size_bytes": null
+          },
+          "gradle_metrics": {
+            "total_wall_time_seconds": 7.170072790991981,
+            "task_times": {},
+            "tasks_executed": 3,
+            "tasks_up_to_date": 1,
+            "tasks_from_cache": 0,
+            "build_succeeded": true,
+            "kotlin_compile_time_seconds": null,
+            "framework_size_bytes": 38162139
+          }
+        },
+        {
+          "trial_number": 3,
+          "scenario_id": "kmm_incremental",
+          "timestamp": "2026-01-29T23:31:37.430173",
+          "total_wall_time_seconds": 9.41825891600456,
+          "gradle_time_seconds": 7.16203216597205,
+          "xcode_time_seconds": 2.1047537910053506,
+          "framework_copy_time_seconds": 0.14824733301065862,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 2.1047537910053506,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 2,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 12733700,
+            "ipa_size_bytes": null
+          },
+          "gradle_metrics": {
+            "total_wall_time_seconds": 7.16203216597205,
+            "task_times": {},
+            "tasks_executed": 3,
+            "tasks_up_to_date": 1,
+            "tasks_from_cache": 0,
+            "build_succeeded": true,
+            "kotlin_compile_time_seconds": null,
+            "framework_size_bytes": 38162139
+          }
+        }
+      ]
+    },
+    "swift_incremental_public": {
+      "name": "iOS Incremental (Public API Change)",
+      "description": "[INCREMENTAL] Change Swift public API \u2192 downstream recompile",
+      "type": "swift",
+      "statistics": {
+        "median": 3.212,
+        "min": 3.21,
+        "max": 3.259,
+        "mean": 3.227,
+        "stddev": 0.028
+      },
+      "trials": [
+        {
+          "trial_number": 1,
+          "scenario_id": "swift_incremental_public",
+          "timestamp": "2026-01-29T23:31:57.340254",
+          "total_wall_time_seconds": 3.2588583750184625,
+          "gradle_time_seconds": null,
+          "xcode_time_seconds": 3.2588583750184625,
+          "framework_copy_time_seconds": null,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 3.2588583750184625,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 3,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 6888387,
+            "ipa_size_bytes": null
+          }
+        },
+        {
+          "trial_number": 2,
+          "scenario_id": "swift_incremental_public",
+          "timestamp": "2026-01-29T23:32:03.825436",
+          "total_wall_time_seconds": 3.2119985000463203,
+          "gradle_time_seconds": null,
+          "xcode_time_seconds": 3.2119985000463203,
+          "framework_copy_time_seconds": null,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 3.2119985000463203,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 3,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 6888387,
+            "ipa_size_bytes": null
+          }
+        },
+        {
+          "trial_number": 3,
+          "scenario_id": "swift_incremental_public",
+          "timestamp": "2026-01-29T23:32:10.345274",
+          "total_wall_time_seconds": 3.2102086250088178,
+          "gradle_time_seconds": null,
+          "xcode_time_seconds": 3.2102086250088178,
+          "framework_copy_time_seconds": null,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 3.2102086250088178,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 3,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 6888387,
+            "ipa_size_bytes": null
+          }
+        }
+      ]
+    },
+    "kmm_incremental_public": {
+      "name": "KMM Incremental (Public API Change)",
+      "description": "[INCREMENTAL] Change Kotlin public API \u2192 full downstream recompile",
+      "type": "kmm",
+      "statistics": {
+        "median": 9.466,
+        "min": 9.286,
+        "max": 9.6,
+        "mean": 9.451,
+        "stddev": 0.158
+      },
+      "trials": [
+        {
+          "trial_number": 1,
+          "scenario_id": "kmm_incremental_public",
+          "timestamp": "2026-01-29T23:32:27.983668",
+          "total_wall_time_seconds": 9.600401791976765,
+          "gradle_time_seconds": 7.2961940839886665,
+          "xcode_time_seconds": 2.1421254170127213,
+          "framework_copy_time_seconds": 0.15853016602341086,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 2.1421254170127213,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 2,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 12734116,
+            "ipa_size_bytes": null
+          },
+          "gradle_metrics": {
+            "total_wall_time_seconds": 7.2961940839886665,
+            "task_times": {},
+            "tasks_executed": 3,
+            "tasks_up_to_date": 1,
+            "tasks_from_cache": 0,
+            "build_succeeded": true,
+            "kotlin_compile_time_seconds": null,
+            "framework_size_bytes": 38163689
+          }
+        },
+        {
+          "trial_number": 2,
+          "scenario_id": "kmm_incremental_public",
+          "timestamp": "2026-01-29T23:32:46.069328",
+          "total_wall_time_seconds": 9.46577366598649,
+          "gradle_time_seconds": 7.246674666006584,
+          "xcode_time_seconds": 2.052729040966369,
+          "framework_copy_time_seconds": 0.1629372079623863,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 2.052729040966369,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 2,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 12734116,
+            "ipa_size_bytes": null
+          },
+          "gradle_metrics": {
+            "total_wall_time_seconds": 7.246674666006584,
+            "task_times": {},
+            "tasks_executed": 3,
+            "tasks_up_to_date": 1,
+            "tasks_from_cache": 0,
+            "build_succeeded": true,
+            "kotlin_compile_time_seconds": null,
+            "framework_size_bytes": 38163689
+          }
+        },
+        {
+          "trial_number": 3,
+          "scenario_id": "kmm_incremental_public",
+          "timestamp": "2026-01-29T23:33:04.084885",
+          "total_wall_time_seconds": 9.285728292015847,
+          "gradle_time_seconds": 7.00800445798086,
+          "xcode_time_seconds": 2.1197547090123408,
+          "framework_copy_time_seconds": 0.15471262502251193,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 2.1197547090123408,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 2,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 12734116,
+            "ipa_size_bytes": null
+          },
+          "gradle_metrics": {
+            "total_wall_time_seconds": 7.00800445798086,
+            "task_times": {},
+            "tasks_executed": 3,
+            "tasks_up_to_date": 1,
+            "tasks_from_cache": 0,
+            "build_succeeded": true,
+            "kotlin_compile_time_seconds": null,
+            "framework_size_bytes": 38163689
+          }
+        }
+      ]
+    },
+    "swift_multimodule": {
+      "name": "iOS Incremental (3-Module Cascade)",
+      "description": "[INCREMENTAL] Change leaf module \u2192 cascade rebuild \u2192 app",
+      "type": "swift_multimodule",
+      "statistics": {
+        "median": 7.996,
+        "min": 7.821,
+        "max": 8.237,
+        "mean": 8.018,
+        "stddev": 0.209
+      },
+      "trials": [
+        {
+          "trial_number": 1,
+          "scenario_id": "swift_multimodule",
+          "timestamp": "2026-01-29T23:33:27.110053",
+          "total_wall_time_seconds": 8.237333125027362,
+          "gradle_time_seconds": null,
+          "xcode_time_seconds": 8.237333125027362,
+          "framework_copy_time_seconds": null,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 8.237333125027362,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 5,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 20415253,
+            "ipa_size_bytes": null
+          }
+        },
+        {
+          "trial_number": 2,
+          "scenario_id": "swift_multimodule",
+          "timestamp": "2026-01-29T23:33:43.289432",
+          "total_wall_time_seconds": 7.82127583399415,
+          "gradle_time_seconds": null,
+          "xcode_time_seconds": 7.82127583399415,
+          "framework_copy_time_seconds": null,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 7.82127583399415,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 5,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 20415253,
+            "ipa_size_bytes": null
+          }
+        },
+        {
+          "trial_number": 3,
+          "scenario_id": "swift_multimodule",
+          "timestamp": "2026-01-29T23:33:59.048723",
+          "total_wall_time_seconds": 7.996338542026933,
+          "gradle_time_seconds": null,
+          "xcode_time_seconds": 7.996338542026933,
+          "framework_copy_time_seconds": null,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 7.996338542026933,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 5,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 20415253,
+            "ipa_size_bytes": null
+          }
+        }
+      ]
+    },
+    "kmm_multimodule": {
+      "name": "KMM Incremental (3-Module Cascade)",
+      "description": "[INCREMENTAL] Change leaf module \u2192 cascade rebuild (default settings)",
+      "type": "kmm_multimodule_separate",
+      "statistics": {
+        "median": 18.425,
+        "min": 18.324,
+        "max": 18.72,
+        "mean": 18.49,
+        "stddev": 0.206
+      },
+      "trials": [
+        {
+          "trial_number": 1,
+          "scenario_id": "kmm_multimodule",
+          "timestamp": "2026-01-29T23:34:28.163357",
+          "total_wall_time_seconds": 18.42470712499926,
+          "gradle_time_seconds": 15.179675709048752,
+          "xcode_time_seconds": 2.7225754999672063,
+          "framework_copy_time_seconds": 0.5190640419605188,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 2.7225754999672063,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 2,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 23992873,
+            "ipa_size_bytes": null
+          },
+          "gradle_metrics": {
+            "total_wall_time_seconds": 15.179675709048752,
+            "task_times": {},
+            "tasks_executed": 9,
+            "tasks_up_to_date": 3,
+            "tasks_from_cache": 0,
+            "build_succeeded": true,
+            "kotlin_compile_time_seconds": null,
+            "framework_size_bytes": null
+          }
+        },
+        {
+          "trial_number": 2,
+          "scenario_id": "kmm_multimodule",
+          "timestamp": "2026-01-29T23:35:02.173437",
+          "total_wall_time_seconds": 18.324060124985408,
+          "gradle_time_seconds": 15.006991166970693,
+          "xcode_time_seconds": 2.810206083988305,
+          "framework_copy_time_seconds": 0.503435000020545,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 2.810206083988305,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 2,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 23992873,
+            "ipa_size_bytes": null
+          },
+          "gradle_metrics": {
+            "total_wall_time_seconds": 15.006991166970693,
+            "task_times": {},
+            "tasks_executed": 9,
+            "tasks_up_to_date": 3,
+            "tasks_from_cache": 0,
+            "build_succeeded": true,
+            "kotlin_compile_time_seconds": null,
+            "framework_size_bytes": null
+          }
+        },
+        {
+          "trial_number": 3,
+          "scenario_id": "kmm_multimodule",
+          "timestamp": "2026-01-29T23:35:36.084227",
+          "total_wall_time_seconds": 18.72009016602533,
+          "gradle_time_seconds": 15.535837583011016,
+          "xcode_time_seconds": 2.6668151670019142,
+          "framework_copy_time_seconds": 0.5139636659878306,
+          "success": true,
+          "error_message": null,
+          "xcode_metrics": {
+            "total_wall_time_seconds": 2.6668151670019142,
+            "swift_compile_time_seconds": null,
+            "link_time_seconds": null,
+            "swift_files_compiled": 0,
+            "targets_built": [],
+            "warnings_count": 2,
+            "errors_count": 0,
+            "build_succeeded": true,
+            "app_bundle_size_bytes": 23992873,
+            "ipa_size_bytes": null
+          },
+          "gradle_metrics": {
+            "total_wall_time_seconds": 15.535837583011016,
+            "task_times": {},
+            "tasks_executed": 9,
+            "tasks_up_to_date": 3,
+            "tasks_from_cache": 0,
+            "build_succeeded": true,
+            "kotlin_compile_time_seconds": null,
+            "framework_size_bytes": null
+          }
+        }
+      ]
+    }
+  }
+}

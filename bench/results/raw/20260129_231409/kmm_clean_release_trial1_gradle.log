@@ -1,0 +1,25 @@
+Command: ./gradlew clean :kmp:shared:linkReleaseFrameworkIosArm64 --no-build-cache --no-configuration-cache
+
+> Task :clean UP-TO-DATE
+> Task :kmp:moduleB:cleanIosSimulatorArm64Test UP-TO-DATE
+> Task :kmp:moduleA:cleanIosSimulatorArm64Test UP-TO-DATE
+> Task :kmp:moduleC:cleanIosSimulatorArm64Test UP-TO-DATE
+> Task :kmp:shared:cleanIosSimulatorArm64Test UP-TO-DATE
+> Task :kmp:moduleB:cleanAllTests UP-TO-DATE
+> Task :kmp:shared:cleanAllTests UP-TO-DATE
+> Task :kmp:moduleA:cleanAllTests UP-TO-DATE
+> Task :kmp:moduleC:cleanAllTests UP-TO-DATE
+> Task :kmp:moduleB:clean UP-TO-DATE
+> Task :kmp:moduleA:clean UP-TO-DATE
+> Task :kmp:moduleC:clean UP-TO-DATE
+> Task :kmp:shared:clean UP-TO-DATE
+> Task :kmp:shared:kmpPartiallyResolvedDependenciesChecker
+> Task :kmp:shared:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :kmp:shared:downloadKotlinNativeDistribution
+> Task :kmp:shared:compileKotlinIosArm64
+> Task :kmp:shared:linkReleaseFrameworkIosArm64
+
+BUILD SUCCESSFUL in 35s
+13 actionable tasks: 4 executed, 9 up-to-date
+
+
