@@ -1,65 +1,93 @@
-# Benchmark Results
-results/*.txt
-results/*.json
-!results/.gitkeep
+# Build artifacts
+.derivedDataBench/
+build/
+DerivedData/
+
+# Benchmark results (optional - you may want to commit these)
+# Uncomment the next line to ignore results
+# bench-results/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.eggs/
+*.egg
+.venv/
+venv/
+ENV/
 
 # Xcode
 *.xcuserstate
-*.xcworkspace
+*.xcuserdatad/
+*.xcscmblueprint
+*.xccheckout
 xcuserdata/
-DerivedData/
-.DS_Store
-*.swp
-*.swo
-*~
-
-# SPM
-.swiftpm/
-.build/
-Package.resolved
 
 # Gradle
 .gradle/
-build/
 **/build/
+!**/src/**/build/
 local.properties
-gradle-app.setting
-.gradletasknamecache
-
-# Kotlin
-*.kotlin_module
-*.class
-
-# IDE
+gradle/wrapper/
+gradlew
+gradlew.bat
 .idea/
-.vscode/
-*.iml
-*.ipr
-*.iws
 
 # macOS
 .DS_Store
 .AppleDouble
 .LSOverride
-Icon
 ._*
 
-# Thumbnails
-*.jpg:Zone.Identifier
-*.png:Zone.Identifier
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+*~
 
-# Files that might appear in the root of a volume
-.DocumentRevisions-V100
-.fseventsd
-.Spotlight-V100
-.TemporaryItems
-.Trashes
-.VolumeIcon.icns
-.com.apple.timemachine.donotpresent
+# KMM Framework output (generated)
+Frameworks/
+KMM/
 
-# Directories potentially created on remote AFP share
-.AppleDB
-.AppleDesktop
-Network Trash Folder
-Temporary Items
-.apdisk
+# Kotlin
+.kotlin/
+kotlin-js-store/
+
+# Xcode additional
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.hmap
+*.moved-aside
+*.xcworkspace/xcuserdata/
+
+# CocoaPods (if used)
+Pods/
+*.xcworkspace/xcshareddata/swiftpm/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Gradle additional
+.gradle-home/
+.gradletasknamecache
+gradle-app.setting
+
+# Benchmark raw logs (can get large)
+bench/results
+
+# Generated benchmark files (created by bench/generate_code.py)
+shared/src/commonMain/kotlin/com/example/shared/generated/
+SharedSwift/Sources/Generated*.swift
+# Ignore generated Swift files like Generated0065.swift
+Generated*.swift
+
+# Ignore generated Kotlin files like Generated0065.kt
+Generated*.kt
