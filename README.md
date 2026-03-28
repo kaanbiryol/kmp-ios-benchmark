@@ -22,7 +22,15 @@ Results are written to `bench/results/`.
 
 ## Results
 
-Benchmarked on Apple M4 Pro, 48 GB RAM, Xcode 26.0.1, macOS 26.2. Median of 3 trials per scenario.
+Median of 3 trials per scenario.
+
+| Tool | Version |
+|:-----|:--------|
+| Kotlin | 2.3.0 |
+| Gradle | 8.5 |
+| Xcode | 26.0.1 |
+| macOS | 26.2 |
+| Hardware | Apple M4 Pro, 48 GB RAM |
 
 ### Build Time Comparison
 
